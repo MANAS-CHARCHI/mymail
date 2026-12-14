@@ -20,17 +20,21 @@ import {
   TrashIcon,
 } from "./icons.jsx";
 
-// Warm YC-aligned editorial avatar palette
-const AVATAR_PALETTE = [
-  { bg: "#ffedd5", fg: "#c2410c" }, // yc orange
-  { bg: "#fef3c7", fg: "#92400e" }, // warm amber
-  { bg: "#f5f5f4", fg: "#44403c" }, // warm stone
-  { bg: "#fee2e2", fg: "#b91c1c" }, // terracotta red
-  { bg: "#ecfccb", fg: "#3f6212" }, // olive sage
-  { bg: "#fef9c3", fg: "#854d0e" }, // ochre
-  { bg: "#fff3eb", fg: "#ea580c" }, // tangerine
-  { bg: "#e7e5e4", fg: "#292524" }, // espresso
-];
+function parseSender(raw) {
+  const value = String(raw || "").trim();
+  const match = value.match(/^(.*?)\s*<([^>]+)>$/);
+  if (match) {
+    const name = match[1].replace(/^["']|["']$/g, "").trim();
+    const email = match[2].trim();
+    return { name: name || email, email };
+  }
+  return { name: value || "Unknown", email: value };
+}
+
+function getInitial(label) {
+  const clean = String(label || "").replace(/^To:\s*/i, "").replace(/["'<]/g, "").trim();
+  return (clean[0] || "?").toUpperCase();
+}
 
 function formatDate(iso) {
   if (!iso) return "";
@@ -51,27 +55,19 @@ function formatFullDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString();
+  return d.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function formatBytes(bytes) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function getInitial(label) {
-  const clean = String(label || "").replace(/^To:\s*/i, "").replace(/["'<]/g, "").trim();
-  return (clean[0] || "?").toUpperCase();
-}
-
-function getAvatarColors(label) {
-  const text = String(label || "m");
-  let hash = 0;
-  for (let i = 0; i < text.length; i += 1) {
-    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
-  }
-  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
 }
 
 function fileToBase64(file) {
@@ -99,10 +95,10 @@ function wrapEmailHtml(rawHtml) {
     padding: 0;
     max-width: 100%;
     overflow-x: auto;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.65;
-    color: #18181b;
+    color: #09090b;
     word-break: break-word;
   }
   img, video, table { max-width: 100% !important; height: auto !important; }
@@ -176,8 +172,7 @@ export default function App() {
   useEffect(() => {
     const media = window.matchMedia?.("(display-mode: standalone)");
     const checkStandalone = () => {
-      const standalone = Boolean(media?.matches || window.navigator?.standalone === true);
-      setIsPwaInstalled(standalone);
+      setIsPwaInstalled(Boolean(media?.matches || window.navigator?.standalone === true));
     };
     const onBeforeInstallPrompt = (e) => {
       e.preventDefault();
@@ -363,7 +358,7 @@ export default function App() {
     [setupInfo, health]
   );
 
-  // Desktop keyboard shortcuts (c: compose, /: search, r: reply, j/k: next/prev, Esc: close)
+  // Desktop keyboard shortcuts
   useEffect(() => {
     if (authNeeded) return;
     const onKeyDown = (e) => {
@@ -451,24 +446,28 @@ export default function App() {
     }
   };
 
-  const handleToggleRead = async (email) => {
+  const handleToggleRead = async (email, e) => {
+    if (e) e.stopPropagation();
     try {
       const updated = await api.updateEmail(email.id, { is_read: !email.is_read });
-      setSelectedEmail(updated);
+      if (selectedEmail?.id === email.id) {
+        setSelectedEmail(updated);
+      }
       await loadEmails();
     } catch (err) {
       showToast(err.message, true);
     }
   };
 
-  const handleMoveOrDelete = async (email, action) => {
+  const handleMoveOrDelete = async (email, action, e) => {
+    if (e) e.stopPropagation();
     try {
       if (action === "restore") {
         await api.updateEmail(email.id, { folder: "restore" });
-        showToast("Restored to folder");
+        showToast("Restored");
       } else if (action === "delete_forever") {
         await api.deleteEmail(email.id, true);
-        showToast("Permanently deleted");
+        showToast("Deleted permanently");
       } else {
         await api.deleteEmail(email.id, false);
         showToast("Moved to Trash");
@@ -602,22 +601,24 @@ export default function App() {
         </div>
       </div>
 
-      <button className="compose-btn" onClick={() => openCompose("new")}>
-        <EditIcon size={15} />
+      <button className="btn-primary btn-block" onClick={() => openCompose("new")}>
+        <EditIcon size={14} />
         <span>Compose</span>
       </button>
 
       <nav className="nav-section">
-        <div className="nav-label">Mailbox</div>
+        <div className="nav-label">Folders</div>
         <button
           className={`nav-item ${folder === "inbox" ? "active" : ""}`}
           onClick={() => handleFolderChange("inbox")}
         >
           <span className="nav-item-left">
-            <InboxIcon size={15} />
+            <span className="nav-icon">
+              <InboxIcon size={15} />
+            </span>
             <span>Inbox</span>
           </span>
-          <span className="badge">
+          <span className={`badge ${counts.inbox_unread > 0 ? "badge-unread" : ""}`}>
             {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
           </span>
         </button>
@@ -626,7 +627,9 @@ export default function App() {
           onClick={() => handleFolderChange("outbox")}
         >
           <span className="nav-item-left">
-            <SendIcon size={15} />
+            <span className="nav-icon">
+              <SendIcon size={15} />
+            </span>
             <span>Outbox</span>
           </span>
           <span className="badge">{counts.outbox}</span>
@@ -636,7 +639,9 @@ export default function App() {
           onClick={() => handleFolderChange("trash")}
         >
           <span className="nav-item-left">
-            <TrashIcon size={15} />
+            <span className="nav-icon">
+              <TrashIcon size={15} />
+            </span>
             <span>Trash</span>
           </span>
           <span className="badge">{counts.trash}</span>
@@ -665,19 +670,20 @@ export default function App() {
 
       <div className="sidebar-footer">
         {!isPwaInstalled && (
-          <button className="btn-install" onClick={handleInstallApp}>
+          <button className="btn-install-quiet" onClick={handleInstallApp}>
             <DownloadIcon size={14} />
-            <span>Download PWA</span>
+            <span>Install app</span>
           </button>
         )}
         {setupInfo?.allow_simulate_inbound && (
-          <button className="btn-secondary" onClick={handleSimulateInbound}>
+          <button className="btn-subtle" onClick={handleSimulateInbound}>
             Simulate Test Email
           </button>
         )}
         {health?.auth_required && (
           <button
             className="btn-ghost"
+            style={{ justifyContent: "flex-start" }}
             onClick={() => {
               setStoredToken("");
               setMobileDrawerOpen(false);
@@ -689,9 +695,15 @@ export default function App() {
           </button>
         )}
         <div className="kbd-hint desktop-only">
-          Shortcuts: <span className="code-inline">/</span> search ·{" "}
-          <span className="code-inline">c</span> compose · <span className="code-inline">j/k</span>{" "}
-          move
+          <span>
+            <kbd>/</kbd> search
+          </span>
+          <span>
+            <kbd>c</kbd> compose
+          </span>
+          <span>
+            <kbd>j</kbd>/<kbd>k</kbd> move
+          </span>
         </div>
       </div>
     </>
@@ -708,7 +720,7 @@ export default function App() {
               <div className="auth-domain">{health?.domain || "manascharchi.com"}</div>
             </div>
           </div>
-          <p className="auth-sub">Sign in with your dashboard password to continue.</p>
+          <p className="auth-sub">Enter your password to continue.</p>
           <div className="field" style={{ marginBottom: 14 }}>
             <label>Password</label>
             <input
@@ -725,18 +737,18 @@ export default function App() {
               {authError}
             </div>
           )}
-          <button type="submit" className="compose-btn">
-            Sign In
+          <button type="submit" className="btn-primary btn-block">
+            Sign in
           </button>
           {!isPwaInstalled && (
             <button
               type="button"
-              className="btn-secondary"
-              style={{ width: "100%", marginTop: 10 }}
+              className="btn-install-quiet"
+              style={{ marginTop: 10 }}
               onClick={handleInstallApp}
             >
               <DownloadIcon size={14} />
-              <span>Download mymail App</span>
+              <span>Install mymail app</span>
             </button>
           )}
         </form>
@@ -744,13 +756,15 @@ export default function App() {
     );
   }
 
+  const parsedSender = selectedEmail ? parseSender(selectedEmail.from_addr) : null;
+
   return (
     <div className="app-shell">
       {/* Mobile Header */}
       <header className={`mobile-topbar ${selectedId ? "hidden-mobile" : ""}`}>
         <div className="mobile-topbar-left">
           <button
-            className="mobile-menu-btn"
+            className="btn-icon"
             onClick={() => setMobileDrawerOpen(true)}
             aria-label="Open menu"
           >
@@ -763,9 +777,9 @@ export default function App() {
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {!isPwaInstalled && (
-            <button className="btn-secondary btn-accent-soft" onClick={handleInstallApp}>
+            <button className="btn-subtle" onClick={handleInstallApp}>
               <DownloadIcon size={13} />
-              <span>Download</span>
+              <span>Install</span>
             </button>
           )}
           <button className="mobile-compose-btn" onClick={() => openCompose("new")}>
@@ -792,14 +806,14 @@ export default function App() {
         {!isPwaInstalled && !installDismissed && (
           <div className="pwa-banner">
             <span>
-              Install <strong>mymail</strong> as an app on this device.
+              <strong>mymail</strong> works offline-ready as an app.
             </span>
-            <div className="pwa-banner-actions">
-              <button className="btn-install-solid" onClick={handleInstallApp}>
+            <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+              <button className="pwa-banner-link" onClick={handleInstallApp}>
                 Download
               </button>
-              <button className="btn-ghost" onClick={dismissInstallBanner} title="Dismiss">
-                <CloseIcon size={14} />
+              <button className="btn-icon" onClick={dismissInstallBanner} title="Dismiss">
+                <CloseIcon size={13} />
               </button>
             </div>
           </div>
@@ -813,13 +827,13 @@ export default function App() {
                 ref={searchInputRef}
                 className="search-input"
                 type="search"
-                placeholder={`Search ${folder}...`}
+                placeholder={`Search ${folder}`}
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
             <button
-              className={`btn-secondary btn-icon ${loadingList ? "spin" : ""}`}
+              className={`btn-icon ${loadingList ? "spin" : ""}`}
               onClick={loadEmails}
               title="Refresh"
               aria-label="Refresh"
@@ -828,8 +842,8 @@ export default function App() {
             </button>
           </div>
 
-          <div className="filter-chips">
-            <div className="chip-group">
+          <div className="list-subbar">
+            <div className="segmented" role="tablist" aria-label="Filter messages">
               {[
                 ["all", "All"],
                 ["unread", "Unread"],
@@ -837,7 +851,9 @@ export default function App() {
               ].map(([key, label]) => (
                 <button
                   key={key}
-                  className={`filter-chip ${filterMode === key ? "active" : ""}`}
+                  role="tab"
+                  aria-selected={filterMode === key}
+                  className={`seg-btn ${filterMode === key ? "active" : ""}`}
                   onClick={() => setFilterMode(key)}
                 >
                   {label}
@@ -845,14 +861,14 @@ export default function App() {
               ))}
             </div>
 
-            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
               {folder === "trash" && emails.length > 0 && (
-                <button className="btn-secondary btn-danger" onClick={handleEmptyTrash}>
-                  Empty Trash
+                <button className="btn-ghost btn-danger-text" onClick={handleEmptyTrash}>
+                  Empty
                 </button>
               )}
               <button
-                className="btn-secondary mobile-select-btn"
+                className="btn-ghost mobile-only"
                 onClick={() => {
                   setMobileSelectMode((v) => {
                     if (v) setCheckedIds([]);
@@ -869,7 +885,7 @@ export default function App() {
             <div className="bulk-bar">
               <label
                 className={mobileSelectMode ? "" : "desktop-only"}
-                style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+                style={{ display: "flex", alignItems: "center", gap: 7, cursor: "pointer" }}
               >
                 <input
                   className="row-checkbox"
@@ -885,7 +901,7 @@ export default function App() {
               </label>
 
               {!mobileSelectMode && checkedIds.length === 0 && (
-                <span className="mobile-select-btn" style={{ fontSize: 12 }}>
+                <span className="mobile-only" style={{ fontSize: 12 }}>
                   {emails.length} messages
                 </span>
               )}
@@ -904,8 +920,7 @@ export default function App() {
                         Restore
                       </button>
                       <button
-                        className="btn-ghost"
-                        style={{ color: "var(--danger)" }}
+                        className="btn-ghost btn-danger-text"
                         onClick={() => handleBulkAction("delete_forever")}
                       >
                         Delete
@@ -923,10 +938,21 @@ export default function App() {
         </div>
 
         <div className="email-list">
-          {emails.length === 0 ? (
+          {loadingList && emails.length === 0 ? (
+            Array.from({ length: 5 }).map((_, idx) => (
+              <div key={idx} className="skeleton-row">
+                <div className="skeleton-box" style={{ width: 30, height: 30, borderRadius: "50%" }} />
+                <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                  <div className="skeleton-box" style={{ width: "48%", height: 12 }} />
+                  <div className="skeleton-box" style={{ width: "78%", height: 12 }} />
+                  <div className="skeleton-box" style={{ width: "92%", height: 10 }} />
+                </div>
+              </div>
+            ))
+          ) : emails.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-badge">
-                <MailIcon size={22} />
+              <div className="empty-icon">
+                <MailIcon size={19} />
               </div>
               <h3>No messages in {folder}</h3>
               <p>
@@ -941,9 +967,10 @@ export default function App() {
             emails.map((email) => {
               const isSelected = selectedId === email.id;
               const isChecked = checkedIds.includes(email.id);
-              const peerLabel =
+              const peerRaw =
                 email.direction === "outbound" ? `To: ${email.to_addr}` : email.from_addr;
-              const avatarColors = getAvatarColors(peerLabel);
+              const peerDisplay =
+                email.direction === "outbound" ? peerRaw : parseSender(email.from_addr).name;
 
               return (
                 <div
@@ -977,12 +1004,7 @@ export default function App() {
                       />
                     ) : (
                       <>
-                        <div
-                          className="avatar-circle"
-                          style={{ background: avatarColors.bg, color: avatarColors.fg }}
-                        >
-                          {getInitial(peerLabel)}
-                        </div>
+                        <div className="monogram">{getInitial(peerDisplay)}</div>
                         <input
                           className="row-checkbox desktop-only"
                           type="checkbox"
@@ -997,36 +1019,53 @@ export default function App() {
                         />
                       </>
                     )}
-                    <button
-                      className={`star-btn ${email.is_starred ? "starred" : ""}`}
-                      onClick={(e) => handleToggleStar(email, e)}
-                      title={email.is_starred ? "Unstar" : "Star"}
-                      aria-label={email.is_starred ? "Unstar" : "Star"}
-                    >
-                      <StarIcon size={14} filled={email.is_starred} />
-                    </button>
                   </div>
 
                   <div className="email-row-main">
                     <div className="email-row-top">
                       <span className="email-sender">
                         {!email.is_read && <span className="unread-dot" />}
-                        {peerLabel}
+                        {peerDisplay}
                       </span>
                       <span className="email-time">{formatDate(email.created_at)}</span>
+                      <div className="row-hover-actions" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          className={`btn-icon ${email.is_starred ? "is-active" : ""}`}
+                          onClick={(e) => handleToggleStar(email, e)}
+                          title={email.is_starred ? "Unstar" : "Star"}
+                        >
+                          <StarIcon size={13} filled={email.is_starred} />
+                        </button>
+                        {folder !== "trash" && (
+                          <button
+                            className="btn-icon is-danger"
+                            onClick={(e) => handleMoveOrDelete(email, "trash", e)}
+                            title="Move to Trash"
+                          >
+                            <TrashIcon size={13} />
+                          </button>
+                        )}
+                      </div>
                     </div>
                     <div className="email-subject">{email.subject}</div>
                     <div className="email-snippet-row">
-                      <span className="email-snippet">{email.snippet || "(Empty body)"}</span>
-                      {email.attachment_count > 0 && (
-                        <span className="mini-tag" title="Has attachments">
-                          <PaperclipIcon size={11} />
-                          <span>{email.attachment_count}</span>
-                        </span>
-                      )}
-                      {email.delivery_status === "dry_run" && (
-                        <span className="mini-tag dry">Dry-Run</span>
-                      )}
+                      <span className="email-snippet">{email.snippet || "(No preview)"}</span>
+                      <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+                        {email.is_starred && (
+                          <span style={{ color: "var(--accent)", display: "inline-flex" }}>
+                            <StarIcon size={11} filled />
+                          </span>
+                        )}
+                        {email.attachment_count > 0 && (
+                          <span className="mini-tag" title="Has attachments">
+                            <PaperclipIcon size={10} />
+                            <span>{email.attachment_count}</span>
+                          </span>
+                        )}
+                        {email.delivery_status === "dry_run" && (
+                          <span className="mini-tag dry">Dry-Run</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -1074,8 +1113,8 @@ export default function App() {
       <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
         {!selectedEmail ? (
           <div className="empty-state">
-            <div className="empty-badge">
-              <MailIcon size={22} />
+            <div className="empty-icon">
+              <MailIcon size={19} />
             </div>
             <h3>{loadingDetail ? "Loading message..." : "Select a message"}</h3>
             <p>Choose a message from the list to read, reply, or forward.</p>
@@ -1085,30 +1124,30 @@ export default function App() {
             <div className="reader-toolbar">
               <div className="reader-toolbar-group">
                 <button
-                  className="btn-secondary mobile-back-btn"
+                  className="btn-ghost mobile-back-btn"
                   onClick={() => {
                     setSelectedId(null);
                     setSelectedEmail(null);
                   }}
                 >
                   <ArrowLeftIcon size={15} />
-                  <span>Back</span>
+                  <span>{folder}</span>
                 </button>
                 <button
-                  className="btn-secondary btn-accent-soft desktop-only"
+                  className="btn-subtle desktop-only"
                   onClick={() => openCompose("reply", selectedEmail)}
                 >
                   <ReplyIcon size={14} />
                   <span>Reply</span>
                 </button>
                 <button
-                  className="btn-secondary desktop-only"
+                  className="btn-ghost desktop-only"
                   onClick={() => openCompose("reply_all", selectedEmail)}
                 >
-                  <span>Reply All</span>
+                  Reply All
                 </button>
                 <button
-                  className="btn-secondary desktop-only"
+                  className="btn-ghost desktop-only"
                   onClick={() => openCompose("forward", selectedEmail)}
                 >
                   <ForwardIcon size={14} />
@@ -1118,58 +1157,68 @@ export default function App() {
 
               <div className="reader-toolbar-group">
                 {selectedEmail.body_html && (
-                  <button
-                    className="btn-secondary"
-                    onClick={() => setViewMode((v) => (v === "html" ? "text" : "html"))}
-                  >
-                    {viewMode === "html" ? "Text" : "HTML"}
-                  </button>
+                  <div className="segmented" style={{ marginRight: 4 }}>
+                    <button
+                      className={`seg-btn ${viewMode === "html" ? "active" : ""}`}
+                      onClick={() => setViewMode("html")}
+                    >
+                      HTML
+                    </button>
+                    <button
+                      className={`seg-btn ${viewMode === "text" ? "active" : ""}`}
+                      onClick={() => setViewMode("text")}
+                    >
+                      Text
+                    </button>
+                  </div>
                 )}
 
                 <button
-                  className="btn-secondary"
+                  className="btn-ghost"
                   onClick={() => handleToggleRead(selectedEmail)}
                   title={selectedEmail.is_read ? "Mark unread" : "Mark read"}
                 >
                   {selectedEmail.is_read ? "Unread" : "Read"}
                 </button>
 
+                <span className="toolbar-sep" />
+
                 <button
-                  className="btn-secondary btn-icon"
+                  className={`btn-icon ${selectedEmail.is_starred ? "is-active" : ""}`}
                   onClick={() => handleToggleStar(selectedEmail)}
                   title={selectedEmail.is_starred ? "Unstar" : "Star"}
                   aria-label={selectedEmail.is_starred ? "Unstar" : "Star"}
                 >
-                  <StarIcon size={14} filled={selectedEmail.is_starred} />
+                  <StarIcon size={15} filled={selectedEmail.is_starred} />
                 </button>
 
                 {selectedEmail.folder === "trash" ? (
                   <>
                     <button
-                      className="btn-secondary btn-icon"
+                      className="btn-icon"
                       onClick={() => handleMoveOrDelete(selectedEmail, "restore")}
                       title="Restore"
                       aria-label="Restore"
                     >
-                      <RotateCcwIcon size={14} />
+                      <RotateCcwIcon size={15} />
                     </button>
                     <button
-                      className="btn-secondary btn-danger btn-icon"
+                      className="btn-icon is-danger"
                       onClick={() => handleMoveOrDelete(selectedEmail, "delete_forever")}
                       title="Delete permanently"
                       aria-label="Delete permanently"
                     >
-                      <TrashIcon size={14} />
+                      <TrashIcon size={15} />
                     </button>
                   </>
                 ) : (
                   <button
-                    className="btn-secondary btn-danger btn-icon"
+                    className="btn-icon is-danger"
                     onClick={() => handleMoveOrDelete(selectedEmail, "trash")}
                     title="Move to Trash"
                     aria-label="Move to Trash"
                   >
-                    <TrashIcon size={14} />
+                    <TrashIcon size={15} />
                   </button>
                 )}
               </div>
@@ -1177,51 +1226,37 @@ export default function App() {
 
             <div className="reader-header">
               <h1 className="reader-subject">{selectedEmail.subject}</h1>
-              <div className="reader-meta-row">
-                {(() => {
-                  const senderColors = getAvatarColors(selectedEmail.from_addr);
-                  return (
-                    <div
-                      className="avatar-circle"
-                      style={{ background: senderColors.bg, color: senderColors.fg }}
-                    >
-                      {getInitial(selectedEmail.from_addr)}
-                    </div>
-                  );
-                })()}
-                <div className="reader-meta">
+              <div className="reader-sender-bar">
+                <div className="reader-sender-left">
+                  <div className="reader-avatar">{getInitial(parsedSender?.name)}</div>
                   <div>
-                    <strong>From:</strong>{" "}
-                    <button
-                      type="button"
-                      className="copy-addr-btn"
-                      onClick={() => copyAddress(selectedEmail.from_addr)}
-                      title="Click to copy address"
-                    >
-                      {selectedEmail.from_addr}
-                    </button>
-                  </div>
-                  <div>
-                    <strong>To:</strong> {selectedEmail.to_addr}
-                  </div>
-                  {selectedEmail.cc_addr && (
-                    <div>
-                      <strong>Cc:</strong> {selectedEmail.cc_addr}
+                    <div className="reader-from-line">
+                      <span className="reader-from-name">{parsedSender?.name}</span>
+                      {parsedSender?.email && parsedSender.email !== parsedSender.name && (
+                        <button
+                          type="button"
+                          className="copy-addr-btn"
+                          onClick={() => copyAddress(parsedSender.email)}
+                          title="Copy address"
+                        >
+                          &lt;{parsedSender.email}&gt;
+                        </button>
+                      )}
                     </div>
+                    <div className="reader-to-line">
+                      To {selectedEmail.to_addr}
+                      {selectedEmail.cc_addr ? ` · Cc ${selectedEmail.cc_addr}` : ""}
+                    </div>
+                  </div>
+                </div>
+                <div className="reader-date">
+                  <span>{formatFullDate(selectedEmail.created_at)}</span>
+                  {selectedEmail.delivery_status === "dry_run" && (
+                    <span className="mini-tag dry">Dry-Run</span>
                   )}
-                  <div>
-                    <strong>Date:</strong> {formatFullDate(selectedEmail.created_at)}{" "}
-                    {selectedEmail.delivery_status === "dry_run" && (
-                      <span className="mini-tag dry" style={{ marginLeft: 6 }}>
-                        Dry-Run
-                      </span>
-                    )}
-                    {selectedEmail.delivery_status === "sent" && (
-                      <span className="mini-tag sent" style={{ marginLeft: 6 }}>
-                        Sent
-                      </span>
-                    )}
-                  </div>
+                  {selectedEmail.delivery_status === "sent" && (
+                    <span className="mini-tag sent">Sent</span>
+                  )}
                 </div>
               </div>
             </div>
@@ -1238,9 +1273,9 @@ export default function App() {
                         .catch((err) => showToast(err.message, true))
                     }
                   >
-                    <PaperclipIcon size={13} />
+                    <PaperclipIcon size={12} />
                     <span>{att.filename}</span>
-                    <span style={{ color: "var(--text-muted)" }}>
+                    <span style={{ color: "var(--text-faint)" }}>
                       ({formatBytes(att.size_bytes)})
                     </span>
                   </button>
@@ -1268,20 +1303,20 @@ export default function App() {
             {/* Sticky Mobile Reply Bar */}
             <div className="mobile-reply-bar">
               <button
-                className="btn-secondary mobile-reply-primary"
+                className="btn-primary"
                 onClick={() => openCompose("reply", selectedEmail)}
               >
                 <ReplyIcon size={14} />
                 <span>Reply</span>
               </button>
               <button
-                className="btn-secondary"
+                className="btn-subtle"
                 onClick={() => openCompose("reply_all", selectedEmail)}
               >
                 <span>Reply All</span>
               </button>
               <button
-                className="btn-secondary"
+                className="btn-subtle"
                 onClick={() => openCompose("forward", selectedEmail)}
               >
                 <ForwardIcon size={14} />
@@ -1292,7 +1327,7 @@ export default function App() {
         )}
       </main>
 
-      {/* Compose Modal */}
+      {/* Borderless Inline Compose Sheet */}
       {composeOpen && (
         <div className="modal-backdrop" onClick={() => setComposeOpen(false)}>
           <form
@@ -1304,30 +1339,30 @@ export default function App() {
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                 <button
                   type="button"
-                  className="btn-ghost"
+                  className="btn-icon"
                   onClick={() => setComposeOpen(false)}
                   aria-label="Close"
                 >
                   <CloseIcon size={16} />
                 </button>
-                <h2>New Message</h2>
+                <h2>New message</h2>
               </div>
               <button type="submit" className="modal-top-send" disabled={sending}>
                 {sending ? "Sending..." : "Send"}
               </button>
             </div>
 
-            <div className="modal-body">
+            <div className="compose-sheet-body">
               {health?.dry_run && (
-                <div className="notice warning">
-                  <strong>Dry-Run Mode:</strong> No outbound provider key is configured. Messages
-                  will be saved to Outbox without sending externally.
+                <div className="notice warning" style={{ margin: "10px 16px 0" }}>
+                  <strong>Dry-Run:</strong> No outbound key configured. Message will save to Outbox.
                 </div>
               )}
 
-              <div className="field">
-                <label>From (@{health?.domain || "manascharchi.com"})</label>
+              <div className="compose-row">
+                <span className="compose-row-label">From</span>
                 <input
+                  className="compose-row-input"
                   type="text"
                   value={composeData.from_email}
                   onChange={(e) =>
@@ -1338,53 +1373,55 @@ export default function App() {
                 />
               </div>
 
-              <div className="field">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <label>To</label>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    style={{ padding: "2px 6px", fontSize: 11.5 }}
-                    onClick={() => setShowCcBcc((v) => !v)}
-                  >
-                    {showCcBcc ? "Hide Cc/Bcc" : "Add Cc/Bcc"}
-                  </button>
-                </div>
+              <div className="compose-row">
+                <span className="compose-row-label">To</span>
                 <input
+                  className="compose-row-input"
                   type="text"
                   value={composeData.to}
                   onChange={(e) => setComposeData((d) => ({ ...d, to: e.target.value }))}
                   placeholder="recipient@example.com"
                   required
                 />
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  style={{ fontSize: 12 }}
+                  onClick={() => setShowCcBcc((v) => !v)}
+                >
+                  {showCcBcc ? "Hide Cc" : "Cc/Bcc"}
+                </button>
               </div>
 
               {showCcBcc && (
-                <div className="cc-grid">
-                  <div className="field">
-                    <label>Cc</label>
+                <>
+                  <div className="compose-row">
+                    <span className="compose-row-label">Cc</span>
                     <input
+                      className="compose-row-input"
                       type="text"
                       value={composeData.cc}
                       onChange={(e) => setComposeData((d) => ({ ...d, cc: e.target.value }))}
                       placeholder="cc@example.com"
                     />
                   </div>
-                  <div className="field">
-                    <label>Bcc</label>
+                  <div className="compose-row">
+                    <span className="compose-row-label">Bcc</span>
                     <input
+                      className="compose-row-input"
                       type="text"
                       value={composeData.bcc}
                       onChange={(e) => setComposeData((d) => ({ ...d, bcc: e.target.value }))}
                       placeholder="bcc@example.com"
                     />
                   </div>
-                </div>
+                </>
               )}
 
-              <div className="field">
-                <label>Subject</label>
+              <div className="compose-row">
+                <span className="compose-row-label">Subject</span>
                 <input
+                  className="compose-row-input"
                   type="text"
                   value={composeData.subject}
                   onChange={(e) =>
@@ -1394,26 +1431,28 @@ export default function App() {
                 />
               </div>
 
-              <div className="field">
-                <label>Message</label>
-                <textarea
-                  value={composeData.text}
-                  onChange={(e) => setComposeData((d) => ({ ...d, text: e.target.value }))}
-                  placeholder="Write your message..."
-                />
-              </div>
+              <textarea
+                className="compose-textarea"
+                value={composeData.text}
+                onChange={(e) => setComposeData((d) => ({ ...d, text: e.target.value }))}
+                placeholder="Write a message..."
+              />
 
-              <div className="field">
-                <label>Attachments</label>
-                <input
-                  type="file"
-                  multiple
-                  onChange={(e) => setComposeFiles(Array.from(e.target.files || []))}
-                />
+              <div className="compose-attachments-row">
+                <label className="file-trigger">
+                  <PaperclipIcon size={12} />
+                  <span>Attach files</span>
+                  <input
+                    type="file"
+                    multiple
+                    hidden
+                    onChange={(e) => setComposeFiles(Array.from(e.target.files || []))}
+                  />
+                </label>
                 {composeFiles.length > 0 && (
-                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                  <span>
                     {composeFiles.map((f) => `${f.name} (${formatBytes(f.size)})`).join(", ")}
-                  </div>
+                  </span>
                 )}
               </div>
             </div>
@@ -1421,27 +1460,28 @@ export default function App() {
             <div className="modal-footer desktop-only">
               <button
                 type="button"
-                className="btn-secondary"
+                className="btn-ghost"
                 onClick={() => setComposeOpen(false)}
               >
-                Cancel
+                Discard
               </button>
-              <button type="submit" className="compose-btn" style={{ width: "auto" }} disabled={sending}>
-                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox" : "Send"}
+              <button type="submit" className="btn-primary" disabled={sending}>
+                <SendIcon size={13} />
+                <span>{sending ? "Sending..." : health?.dry_run ? "Save to Outbox" : "Send"}</span>
               </button>
             </div>
           </form>
         </div>
       )}
 
-      {/* Download / Install PWA Instructions Modal */}
+      {/* Install PWA Instructions Modal */}
       {installHelpOpen && (
         <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
               <h2>Install mymail</h2>
               <button
-                className="btn-ghost"
+                className="btn-icon"
                 onClick={() => setInstallHelpOpen(false)}
                 aria-label="Close"
               >
@@ -1454,7 +1494,7 @@ export default function App() {
               </div>
               <div style={{ fontSize: 13.5, lineHeight: 1.6, color: "var(--text-secondary)" }}>
                 <p style={{ margin: "0 0 8px" }}>
-                  <strong>Android (Chrome):</strong> Open menu <strong>⋮ → Install app</strong>.
+                  <strong>Android (Chrome):</strong> Menu <strong>⋮ → Install app</strong>.
                 </p>
                 <p style={{ margin: "0 0 8px" }}>
                   <strong>iPhone / iPad (Safari):</strong> Tap <strong>Share</strong>, then{" "}
@@ -1468,9 +1508,9 @@ export default function App() {
             </div>
             <div className="modal-footer">
               <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Updates automatically in the background
+                Auto-updates when new versions deploy
               </span>
-              <button className="btn-secondary" onClick={() => setInstallHelpOpen(false)}>
+              <button className="btn-subtle" onClick={() => setInstallHelpOpen(false)}>
                 Close
               </button>
             </div>

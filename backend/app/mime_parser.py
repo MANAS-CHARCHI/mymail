@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from email import policy
+from email.message import Message
 from email.parser import BytesParser
 from typing import Optional
 
@@ -23,12 +24,27 @@ class ParsedMimeEmail:
     attachments: list[tuple[str, bytes, str]]
 
 
-def _decode_part_text(part) -> str:
-    content = part.get_content()
-    if isinstance(content, bytes):
-        charset = part.get_content_charset() or "utf-8"
-        return content.decode(charset, errors="replace")
-    return str(content)
+def _safe_header(msg: Message, name: str, default: str = "") -> str:
+    try:
+        val = msg.get(name)
+        return str(val).strip() if val else default
+    except Exception:
+        return default
+
+
+def _decode_part_text(part: Message) -> str:
+    try:
+        content = part.get_content()
+        if isinstance(content, bytes):
+            charset = part.get_content_charset() or "utf-8"
+            return content.decode(charset, errors="replace")
+        return str(content)
+    except Exception:
+        payload = part.get_payload(decode=True)
+        if isinstance(payload, (bytes, bytearray)):
+            return bytes(payload).decode("utf-8", errors="replace")
+        raw = part.get_payload()
+        return str(raw) if raw is not None else ""
 
 
 def parse_raw_mime_email(
@@ -41,22 +57,26 @@ def parse_raw_mime_email(
     """Parse raw RFC 5322 email bytes into headers, text/html bodies, and attachments."""
     msg = BytesParser(policy=policy.default).parsebytes(raw_bytes)
 
-    from_addr = str(msg.get("From") or envelope_from or "unknown@unknown").strip()
-    to_addr = str(msg.get("To") or envelope_to or "").strip()
-    cc_addr = str(msg.get("Cc") or "").strip()
-    subject = str(msg.get("Subject") or "(No Subject)").strip()
-    message_id = str(msg.get("Message-Id") or "").strip()
-    in_reply_to = str(msg.get("In-Reply-To") or "").strip()
-    references_header = str(msg.get("References") or "").strip()
-    raw_headers = "\n".join(f"{k}: {v}" for k, v in msg.items())
+    from_addr = _safe_header(msg, "From") or envelope_from or "unknown@unknown"
+    to_addr = _safe_header(msg, "To") or envelope_to
+    cc_addr = _safe_header(msg, "Cc")
+    subject = _safe_header(msg, "Subject") or "(No Subject)"
+    message_id = _safe_header(msg, "Message-Id")
+    in_reply_to = _safe_header(msg, "In-Reply-To")
+    references_header = _safe_header(msg, "References")
+
+    header_lines: list[str] = []
+    for k in msg.keys():
+        header_lines.append(f"{k}: {_safe_header(msg, k)}")
+    raw_headers = "\n".join(header_lines)
 
     body_text = ""
     body_html = ""
     attachments: list[tuple[str, bytes, str]] = []
 
     if msg.is_multipart():
-        plain_part: Optional[object] = msg.get_body(preferencelist=("plain",))
-        html_part: Optional[object] = msg.get_body(preferencelist=("html",))
+        plain_part: Optional[Message] = msg.get_body(preferencelist=("plain",))
+        html_part: Optional[Message] = msg.get_body(preferencelist=("html",))
         if plain_part is not None:
             body_text = _decode_part_text(plain_part)
         if html_part is not None:
@@ -66,12 +86,16 @@ def parse_raw_mime_email(
             filename = part.get_filename() or "attachment"
             payload = part.get_payload(decode=True)
             if payload is None:
-                raw_content = part.get_content()
-                payload = (
-                    raw_content.encode("utf-8")
-                    if isinstance(raw_content, str)
-                    else bytes(raw_content)
-                )
+                try:
+                    raw_content = part.get_content()
+                    if isinstance(raw_content, Message):
+                        payload = raw_content.as_bytes()
+                    elif isinstance(raw_content, str):
+                        payload = raw_content.encode("utf-8", errors="replace")
+                    else:
+                        payload = bytes(raw_content)
+                except Exception:
+                    payload = part.as_bytes()
             if len(payload) > max_attachment_bytes:
                 continue
             attachments.append((filename, payload, part.get_content_type()))

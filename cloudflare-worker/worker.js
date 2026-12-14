@@ -16,6 +16,11 @@ export default {
     }
 
     const rawBuffer = await new Response(message.raw).arrayBuffer();
+    console.log("Forwarding inbound email", {
+      from: message.from,
+      to: message.to,
+      bytes: rawBuffer.byteLength,
+    });
 
     const response = await fetch(env.MAILBOX_WEBHOOK_URL, {
       method: "POST",
@@ -28,8 +33,11 @@ export default {
       body: rawBuffer,
     });
 
+    console.log("Mailbox webhook status", response.status);
+
     if (!response.ok) {
       const detail = await response.text().catch(() => "");
+      console.error("Mailbox webhook failed", response.status, detail);
       message.setReject(`Mailbox webhook returned ${response.status}: ${detail}`);
     }
   },

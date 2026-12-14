@@ -1,0 +1,16 @@
+.env
+.git
+.gitignore
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+backend/.venv/
+backend/venv/
+data/
+*.db
+*.db-wal
+*.db-shm
+frontend/node_modules/
+frontend/dist/
+README.md

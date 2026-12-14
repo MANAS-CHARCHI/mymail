@@ -1,0 +1,1030 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { api, getStoredToken, setStoredToken } from "./api.js";
+
+function formatDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }
+  return d.toLocaleDateString([], { month: "short", day: "numeric" });
+}
+
+function formatFullDate(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString();
+}
+
+function formatBytes(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = String(reader.result || "");
+      const idx = result.indexOf(",");
+      resolve(idx >= 0 ? result.slice(idx + 1) : result);
+    };
+    reader.onerror = () => reject(reader.error || new Error("Failed reading file"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function wrapEmailHtml(rawHtml) {
+  return `<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  body {
+    margin: 0;
+    padding: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 14px;
+    line-height: 1.6;
+    color: #111827;
+    word-break: break-word;
+  }
+  img { max-width: 100%; height: auto; }
+  pre { white-space: pre-wrap; }
+</style>
+</head>
+<body>${rawHtml}</body>
+</html>`;
+}
+
+export default function App() {
+  const [health, setHealth] = useState(null);
+  const [setupInfo, setSetupInfo] = useState(null);
+  const [authNeeded, setAuthNeeded] = useState(false);
+  const [passwordInput, setPasswordInput] = useState("");
+  const [authError, setAuthError] = useState("");
+
+  const [folder, setFolder] = useState("inbox");
+  const [filterMode, setFilterMode] = useState("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+
+  const [emails, setEmails] = useState([]);
+  const [counts, setCounts] = useState({ inbox: 0, inbox_unread: 0, outbox: 0, trash: 0 });
+  const [loadingList, setLoadingList] = useState(false);
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [selectedEmail, setSelectedEmail] = useState(null);
+  const [loadingDetail, setLoadingDetail] = useState(false);
+  const [viewMode, setViewMode] = useState("html");
+  const [checkedIds, setCheckedIds] = useState([]);
+
+  const [composeOpen, setComposeOpen] = useState(false);
+  const [composeData, setComposeData] = useState({
+    from_email: "",
+    to: "",
+    cc: "",
+    bcc: "",
+    subject: "",
+    text: "",
+    in_reply_to: "",
+    references: "",
+  });
+  const [showCcBcc, setShowCcBcc] = useState(false);
+  const [composeFiles, setComposeFiles] = useState([]);
+  const [sending, setSending] = useState(false);
+
+  const [setupOpen, setSetupOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  const showToast = useCallback((message, isError = false) => {
+    setToast({ message, isError });
+  }, []);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = setTimeout(() => setToast(null), 3500);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedQuery(searchQuery), 220);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  const loadEmails = useCallback(async () => {
+    setLoadingList(true);
+    try {
+      const res = await api.listEmails({
+        folder,
+        q: debouncedQuery,
+        filterMode,
+      });
+      setEmails(res.items);
+      setCounts(res.counts);
+      setCheckedIds((prev) => prev.filter((id) => res.items.some((m) => m.id === id)));
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthNeeded(true);
+      } else {
+        showToast(err.message, true);
+      }
+    } finally {
+      setLoadingList(false);
+    }
+  }, [folder, debouncedQuery, filterMode, showToast]);
+
+  const bootstrap = useCallback(async () => {
+    try {
+      const h = await api.health();
+      setHealth(h);
+      if (h.auth_required && !getStoredToken()) {
+        setAuthNeeded(true);
+        return;
+      }
+      const setup = await api.getSetup();
+      setSetupInfo(setup);
+      setAuthNeeded(false);
+    } catch (err) {
+      if (err.status === 401) {
+        setAuthNeeded(true);
+      } else {
+        showToast(err.message, true);
+      }
+    }
+  }, [showToast]);
+
+  useEffect(() => {
+    bootstrap();
+  }, [bootstrap]);
+
+  useEffect(() => {
+    if (!authNeeded && health) {
+      loadEmails();
+    }
+  }, [authNeeded, health, loadEmails]);
+
+  const openEmail = useCallback(
+    async (id) => {
+      setSelectedId(id);
+      setLoadingDetail(true);
+      try {
+        const detail = await api.getEmail(id, true);
+        setSelectedEmail(detail);
+        setViewMode(detail.body_html ? "html" : "text");
+        setEmails((prev) =>
+          prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))
+        );
+        // Refresh unread badge cleanly
+        const summary = await api.listEmails({ folder, q: debouncedQuery, filterMode });
+        setCounts(summary.counts);
+      } catch (err) {
+        showToast(err.message, true);
+      } finally {
+        setLoadingDetail(false);
+      }
+    },
+    [folder, debouncedQuery, filterMode, showToast]
+  );
+
+  const handleLogin = async (e) => {
+    e.preventDefault();
+    setAuthError("");
+    try {
+      const res = await api.login(passwordInput);
+      setStoredToken(res.token);
+      setPasswordInput("");
+      await bootstrap();
+    } catch (err) {
+      setAuthError(err.message || "Invalid password");
+    }
+  };
+
+  const handleFolderChange = (nextFolder) => {
+    setFolder(nextFolder);
+    setSelectedId(null);
+    setSelectedEmail(null);
+    setCheckedIds([]);
+  };
+
+  const handleToggleStar = async (email, e) => {
+    if (e) e.stopPropagation();
+    try {
+      const updated = await api.updateEmail(email.id, { is_starred: !email.is_starred });
+      setEmails((prev) =>
+        prev.map((item) => (item.id === email.id ? { ...item, is_starred: updated.is_starred } : item))
+      );
+      if (selectedEmail?.id === email.id) {
+        setSelectedEmail(updated);
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const handleToggleRead = async (email) => {
+    try {
+      const updated = await api.updateEmail(email.id, { is_read: !email.is_read });
+      setSelectedEmail(updated);
+      await loadEmails();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const handleMoveOrDelete = async (email, action) => {
+    try {
+      if (action === "restore") {
+        await api.updateEmail(email.id, { folder: "restore" });
+        showToast("Restored email");
+      } else if (action === "delete_forever") {
+        await api.deleteEmail(email.id, true);
+        showToast("Deleted permanently");
+      } else {
+        await api.deleteEmail(email.id, false);
+        showToast("Moved to Trash");
+      }
+      if (selectedId === email.id) {
+        setSelectedId(null);
+        setSelectedEmail(null);
+      }
+      await loadEmails();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const handleBulkAction = async (action) => {
+    if (checkedIds.length === 0) return;
+    try {
+      await api.bulkEmails(checkedIds, action);
+      if (selectedId && checkedIds.includes(selectedId) && ["trash", "restore", "delete_forever"].includes(action)) {
+        setSelectedId(null);
+        setSelectedEmail(null);
+      }
+      setCheckedIds([]);
+      await loadEmails();
+      showToast("Updated selected emails");
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const openCompose = (mode = "new", refEmail = null) => {
+    const defaultFrom = setupInfo?.default_from || `m@${health?.domain || "manascharchi.com"}`;
+    if (mode === "new" || !refEmail) {
+      setComposeData({
+        from_email: defaultFrom,
+        to: "",
+        cc: "",
+        bcc: "",
+        subject: "",
+        text: "",
+        in_reply_to: "",
+        references: "",
+      });
+      setShowCcBcc(false);
+    } else if (mode === "reply" || mode === "reply_all") {
+      const subj = refEmail.subject.startsWith("Re:") ? refEmail.subject : `Re: ${refEmail.subject}`;
+      const quoted = `\n\n--- On ${formatFullDate(refEmail.created_at)}, ${refEmail.from_addr} wrote:\n${refEmail.body_text || "(HTML content)"}`;
+      const ccList = mode === "reply_all" ? refEmail.cc_addr : "";
+      setComposeData({
+        from_email: defaultFrom,
+        to: refEmail.direction === "inbound" ? refEmail.from_addr : refEmail.to_addr,
+        cc: ccList,
+        bcc: "",
+        subject: subj,
+        text: quoted,
+        in_reply_to: refEmail.message_id || "",
+        references: [refEmail.references_header, refEmail.message_id].filter(Boolean).join(" "),
+      });
+      setShowCcBcc(Boolean(ccList));
+    } else if (mode === "forward") {
+      const subj = refEmail.subject.startsWith("Fwd:") ? refEmail.subject : `Fwd: ${refEmail.subject}`;
+      const fwdBody = `\n\n---------- Forwarded message ---------\nFrom: ${refEmail.from_addr}\nDate: ${formatFullDate(refEmail.created_at)}\nSubject: ${refEmail.subject}\nTo: ${refEmail.to_addr}\n\n${refEmail.body_text || "(HTML content)"}`;
+      setComposeData({
+        from_email: defaultFrom,
+        to: "",
+        cc: "",
+        bcc: "",
+        subject: subj,
+        text: fwdBody,
+        in_reply_to: "",
+        references: "",
+      });
+      setShowCcBcc(false);
+    }
+    setComposeFiles([]);
+    setComposeOpen(true);
+  };
+
+  const handleSend = async (e) => {
+    e.preventDefault();
+    setSending(true);
+    try {
+      const attachments = await Promise.all(
+        composeFiles.map(async (file) => ({
+          filename: file.name,
+          content_type: file.type || "application/octet-stream",
+          content_base64: await fileToBase64(file),
+        }))
+      );
+
+      const sent = await api.sendEmail({
+        ...composeData,
+        attachments,
+      });
+      setComposeOpen(false);
+      setComposeFiles([]);
+      showToast(
+        sent.delivery_status === "dry_run"
+          ? "Saved to Outbox (Dry-Run mode)"
+          : "Email sent via Mailgun"
+      );
+      if (folder === "outbox") {
+        await loadEmails();
+        setSelectedId(sent.id);
+        setSelectedEmail(sent);
+      } else {
+        await loadEmails();
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const handleSimulateInbound = async () => {
+    try {
+      const created = await api.simulateInbound({
+        from_addr: "Cloudflare Tester <hello@example.com>",
+        to_addr: setupInfo?.default_from || "m@manascharchi.com",
+        subject: `Test message (${new Date().toLocaleTimeString()})`,
+        body_text:
+          "Hi Manas!\n\nThis simulated email shows how incoming Mailgun webhook messages appear in your Inbox.\n\nCheers,\nTest Sender",
+      });
+      showToast("Simulated inbound email added to Inbox");
+      setFolder("inbox");
+      await loadEmails();
+      setSelectedId(created.id);
+      setSelectedEmail(created);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  };
+
+  const allChecked = useMemo(
+    () => emails.length > 0 && checkedIds.length === emails.length,
+    [emails, checkedIds]
+  );
+
+  const toggleAllChecked = () => {
+    if (allChecked) {
+      setCheckedIds([]);
+    } else {
+      setCheckedIds(emails.map((m) => m.id));
+    }
+  };
+
+  if (authNeeded) {
+    return (
+      <div className="auth-screen">
+        <form className="auth-card" onSubmit={handleLogin}>
+          <h1>Domain Mailbox</h1>
+          <p>Enter your dashboard password for {health?.domain || "manascharchi.com"}.</p>
+          <div className="field" style={{ marginBottom: 14 }}>
+            <label>Password</label>
+            <input
+              type="password"
+              value={passwordInput}
+              onChange={(e) => setPasswordInput(e.target.value)}
+              placeholder="Dashboard password"
+              autoFocus
+              required
+            />
+          </div>
+          {authError && (
+            <div className="notice warning" style={{ marginBottom: 12 }}>
+              {authError}
+            </div>
+          )}
+          <button type="submit" className="compose-btn">
+            Sign In
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      {/* Sidebar */}
+      <aside className="sidebar">
+        <div className="brand-box">
+          <div className="brand-title">
+            <span>Mailbox</span>
+            <span className={`status-pill ${health?.dry_run ? "dry" : "live"}`}>
+              {health?.dry_run
+                ? "Dry-Run"
+                : `${(health?.outbound_provider || "live").toUpperCase()} Live`}
+            </span>
+          </div>
+          <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
+        </div>
+
+        <button className="compose-btn" onClick={() => openCompose("new")}>
+          <span>+ Compose</span>
+        </button>
+
+        <nav className="nav-section">
+          <div className="nav-label">Folders</div>
+          <button
+            className={`nav-item ${folder === "inbox" ? "active" : ""}`}
+            onClick={() => handleFolderChange("inbox")}
+          >
+            <span className="nav-item-left">Inbox</span>
+            <span className="badge">
+              {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
+            </span>
+          </button>
+          <button
+            className={`nav-item ${folder === "outbox" ? "active" : ""}`}
+            onClick={() => handleFolderChange("outbox")}
+          >
+            <span className="nav-item-left">Outbox</span>
+            <span className="badge">{counts.outbox}</span>
+          </button>
+          <button
+            className={`nav-item ${folder === "trash" ? "active" : ""}`}
+            onClick={() => handleFolderChange("trash")}
+          >
+            <span className="nav-item-left">Trash</span>
+            <span className="badge">{counts.trash}</span>
+          </button>
+        </nav>
+
+        <nav className="nav-section">
+          <div className="nav-label">Filter</div>
+          {[
+            ["all", "All messages"],
+            ["unread", "Unread only"],
+            ["starred", "Starred"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              className={`nav-item ${filterMode === key ? "active" : ""}`}
+              onClick={() => setFilterMode(key)}
+            >
+              <span className="nav-item-left">{label}</span>
+            </button>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          {setupInfo?.allow_simulate_inbound && (
+            <button className="btn-secondary" onClick={handleSimulateInbound}>
+              Simulate Test Email
+            </button>
+          )}
+          <button className="btn-secondary" onClick={() => setSetupOpen(true)}>
+            DNS &amp; Routing Setup
+          </button>
+          {health?.auth_required && (
+            <button
+              className="btn-ghost"
+              onClick={() => {
+                setStoredToken("");
+                setAuthNeeded(true);
+              }}
+            >
+              Lock Mailbox
+            </button>
+          )}
+        </div>
+      </aside>
+
+      {/* Email List Pane */}
+      <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
+        <div className="list-header">
+          <div className="search-row">
+            <div className="search-input-wrap">
+              <svg
+                className="search-icon"
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+              >
+                <circle cx="11" cy="11" r="8" />
+                <path d="m21 21-4.3-4.3" />
+              </svg>
+              <input
+                className="search-input"
+                type="search"
+                placeholder={`Search ${folder}...`}
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            <button className="btn-secondary" onClick={loadEmails} title="Refresh">
+              {loadingList ? "..." : "↻"}
+            </button>
+          </div>
+
+          <div className="bulk-bar">
+            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
+              <input type="checkbox" checked={allChecked} onChange={toggleAllChecked} />
+              <span>
+                {checkedIds.length > 0 ? `${checkedIds.length} selected` : `${emails.length} messages`}
+              </span>
+            </label>
+
+            {checkedIds.length > 0 && (
+              <div className="bulk-actions">
+                <button className="btn-ghost" onClick={() => handleBulkAction("mark_read")}>
+                  Read
+                </button>
+                <button className="btn-ghost" onClick={() => handleBulkAction("mark_unread")}>
+                  Unread
+                </button>
+                {folder === "trash" ? (
+                  <>
+                    <button className="btn-ghost" onClick={() => handleBulkAction("restore")}>
+                      Restore
+                    </button>
+                    <button
+                      className="btn-ghost"
+                      style={{ color: "var(--danger)" }}
+                      onClick={() => handleBulkAction("delete_forever")}
+                    >
+                      Delete
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn-ghost" onClick={() => handleBulkAction("trash")}>
+                    Trash
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        <div className="email-list">
+          {emails.length === 0 ? (
+            <div className="empty-state">
+              <h3>No emails in {folder}</h3>
+              <p>
+                {folder === "inbox"
+                  ? "Incoming emails routed from Mailgun will appear here. Use Simulate Test Email to preview."
+                  : folder === "outbox"
+                  ? "Emails you send via Mailgun appear here."
+                  : "Deleted messages stay in Trash until permanently removed."}
+              </p>
+            </div>
+          ) : (
+            emails.map((email) => {
+              const isSelected = selectedId === email.id;
+              const isChecked = checkedIds.includes(email.id);
+              const peerLabel =
+                email.direction === "outbound" ? `To: ${email.to_addr}` : email.from_addr;
+
+              return (
+                <div
+                  key={email.id}
+                  className={`email-row ${!email.is_read ? "unread" : ""} ${
+                    isSelected ? "selected" : ""
+                  }`}
+                  onClick={() => openEmail(email.id)}
+                >
+                  <div
+                    className="email-row-checks"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      checked={isChecked}
+                      onChange={(e) => {
+                        setCheckedIds((prev) =>
+                          e.target.checked
+                            ? [...prev, email.id]
+                            : prev.filter((id) => id !== email.id)
+                        );
+                      }}
+                    />
+                    <button
+                      className={`star-btn ${email.is_starred ? "starred" : ""}`}
+                      onClick={(e) => handleToggleStar(email, e)}
+                      title={email.is_starred ? "Unstar" : "Star"}
+                    >
+                      {email.is_starred ? "★" : "☆"}
+                    </button>
+                  </div>
+
+                  <div className="email-row-main">
+                    <div className="email-row-top">
+                      <span className="email-sender">
+                        {!email.is_read && <span className="unread-dot" />}
+                        {peerLabel}
+                      </span>
+                      <span className="email-time">{formatDate(email.created_at)}</span>
+                    </div>
+                    <div className="email-subject">{email.subject}</div>
+                    <div className="email-snippet-row">
+                      <span className="email-snippet">{email.snippet || "(Empty body)"}</span>
+                      {email.attachment_count > 0 && (
+                        <span className="mini-tag" title="Has attachments">
+                          📎 {email.attachment_count}
+                        </span>
+                      )}
+                      {email.delivery_status === "dry_run" && (
+                        <span className="mini-tag dry">Dry-Run</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </section>
+
+      {/* Reading Pane */}
+      <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
+        {!selectedEmail ? (
+          <div className="empty-state">
+            <h3>{loadingDetail ? "Loading email..." : "Select an email to read"}</h3>
+            <p>
+              Your domain mailbox stores incoming Mailgun webhook messages and outgoing sent messages
+              locally in SQLite.
+            </p>
+          </div>
+        ) : (
+          <>
+            <div className="reader-toolbar">
+              <div className="reader-toolbar-group">
+                <button
+                  className="btn-secondary mobile-back-btn"
+                  onClick={() => {
+                    setSelectedId(null);
+                    setSelectedEmail(null);
+                  }}
+                >
+                  ← Back
+                </button>
+                <button className="btn-secondary" onClick={() => openCompose("reply", selectedEmail)}>
+                  Reply
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => openCompose("reply_all", selectedEmail)}
+                >
+                  Reply All
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => openCompose("forward", selectedEmail)}
+                >
+                  Forward
+                </button>
+                <button className="btn-secondary" onClick={() => handleToggleRead(selectedEmail)}>
+                  {selectedEmail.is_read ? "Mark Unread" : "Mark Read"}
+                </button>
+                <button
+                  className="btn-secondary"
+                  onClick={() => handleToggleStar(selectedEmail)}
+                >
+                  {selectedEmail.is_starred ? "★ Starred" : "☆ Star"}
+                </button>
+              </div>
+
+              <div className="reader-toolbar-group">
+                {selectedEmail.body_html && (
+                  <button
+                    className="btn-secondary"
+                    onClick={() => setViewMode((v) => (v === "html" ? "text" : "html"))}
+                  >
+                    {viewMode === "html" ? "Plain Text" : "HTML View"}
+                  </button>
+                )}
+
+                {selectedEmail.folder === "trash" ? (
+                  <>
+                    <button
+                      className="btn-secondary"
+                      onClick={() => handleMoveOrDelete(selectedEmail, "restore")}
+                    >
+                      Restore
+                    </button>
+                    <button
+                      className="btn-secondary btn-danger"
+                      onClick={() => handleMoveOrDelete(selectedEmail, "delete_forever")}
+                    >
+                      Delete Forever
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    className="btn-secondary btn-danger"
+                    onClick={() => handleMoveOrDelete(selectedEmail, "trash")}
+                  >
+                    Trash
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="reader-header">
+              <h1 className="reader-subject">{selectedEmail.subject}</h1>
+              <div className="reader-meta">
+                <div>
+                  <strong>From:</strong> {selectedEmail.from_addr}
+                </div>
+                <div>
+                  <strong>To:</strong> {selectedEmail.to_addr}
+                </div>
+                {selectedEmail.cc_addr && (
+                  <div>
+                    <strong>Cc:</strong> {selectedEmail.cc_addr}
+                  </div>
+                )}
+                <div>
+                  <strong>Date:</strong> {formatFullDate(selectedEmail.created_at)}{" "}
+                  {selectedEmail.delivery_status === "dry_run" && (
+                    <span className="mini-tag dry" style={{ marginLeft: 8 }}>
+                      Dry-Run
+                    </span>
+                  )}
+                  {selectedEmail.delivery_status === "sent" && (
+                    <span className="mini-tag sent" style={{ marginLeft: 8 }}>
+                      Sent
+                    </span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {selectedEmail.attachments?.length > 0 && (
+              <div className="attachments-bar">
+                {selectedEmail.attachments.map((att) => (
+                  <button
+                    key={att.id}
+                    className="attachment-chip"
+                    onClick={() =>
+                      api
+                        .downloadAttachment(att.id, att.filename)
+                        .catch((err) => showToast(err.message, true))
+                    }
+                  >
+                    <span>📎</span>
+                    <span>{att.filename}</span>
+                    <span style={{ color: "var(--text-muted)" }}>
+                      ({formatBytes(att.size_bytes)})
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <div className="reader-body-wrap">
+              {viewMode === "html" && selectedEmail.body_html ? (
+                <iframe
+                  className="html-frame"
+                  title="Email Content"
+                  sandbox="allow-popups allow-popups-to-escape-sandbox"
+                  srcDoc={wrapEmailHtml(selectedEmail.body_html)}
+                />
+              ) : (
+                <pre className="plain-body">
+                  {selectedEmail.body_text || "(No plain-text content)"}
+                </pre>
+              )}
+            </div>
+          </>
+        )}
+      </main>
+
+      {/* Compose Modal */}
+      {composeOpen && (
+        <div className="modal-backdrop" onClick={() => setComposeOpen(false)}>
+          <form
+            className="modal-card"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleSend}
+          >
+            <div className="modal-header">
+              <h2>Compose Email</h2>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setComposeOpen(false)}
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="modal-body">
+              {health?.dry_run && (
+                <div className="notice warning">
+                  <strong>Dry-Run Mode:</strong> No outbound provider key is active (Resend, SMTP, or
+                  Mailgun). Messages will be stored in Outbox without sending externally.
+                </div>
+              )}
+
+              <div className="field">
+                <label>From (@{health?.domain || "manascharchi.com"})</label>
+                <input
+                  type="text"
+                  value={composeData.from_email}
+                  onChange={(e) =>
+                    setComposeData((d) => ({ ...d, from_email: e.target.value }))
+                  }
+                  placeholder={`m@${health?.domain || "manascharchi.com"}`}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <label>To</label>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    style={{ padding: "2px 6px", fontSize: 11.5 }}
+                    onClick={() => setShowCcBcc((v) => !v)}
+                  >
+                    {showCcBcc ? "Hide Cc/Bcc" : "Add Cc/Bcc"}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  value={composeData.to}
+                  onChange={(e) => setComposeData((d) => ({ ...d, to: e.target.value }))}
+                  placeholder="recipient@example.com"
+                  required
+                />
+              </div>
+
+              {showCcBcc && (
+                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                  <div className="field">
+                    <label>Cc</label>
+                    <input
+                      type="text"
+                      value={composeData.cc}
+                      onChange={(e) => setComposeData((d) => ({ ...d, cc: e.target.value }))}
+                      placeholder="cc@example.com"
+                    />
+                  </div>
+                  <div className="field">
+                    <label>Bcc</label>
+                    <input
+                      type="text"
+                      value={composeData.bcc}
+                      onChange={(e) => setComposeData((d) => ({ ...d, bcc: e.target.value }))}
+                      placeholder="bcc@example.com"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="field">
+                <label>Subject</label>
+                <input
+                  type="text"
+                  value={composeData.subject}
+                  onChange={(e) =>
+                    setComposeData((d) => ({ ...d, subject: e.target.value }))
+                  }
+                  placeholder="Subject"
+                />
+              </div>
+
+              <div className="field">
+                <label>Message</label>
+                <textarea
+                  value={composeData.text}
+                  onChange={(e) => setComposeData((d) => ({ ...d, text: e.target.value }))}
+                  placeholder="Write your message..."
+                />
+              </div>
+
+              <div className="field">
+                <label>Attachments</label>
+                <input
+                  type="file"
+                  multiple
+                  onChange={(e) => setComposeFiles(Array.from(e.target.files || []))}
+                />
+                {composeFiles.length > 0 && (
+                  <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                    {composeFiles.map((f) => `${f.name} (${formatBytes(f.size)})`).join(", ")}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <button
+                type="button"
+                className="btn-secondary"
+                onClick={() => setComposeOpen(false)}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="compose-btn" style={{ width: "auto" }} disabled={sending}>
+                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox (Dry-Run)" : "Send Email"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* DNS & Routing Setup Modal */}
+      {setupOpen && (
+        <div className="modal-backdrop" onClick={() => setSetupOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 760 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Domain Routing &amp; DNS Setup ({setupInfo?.domain})</h2>
+              <button className="btn-ghost" onClick={() => setSetupOpen(false)}>
+                ✕
+              </button>
+            </div>
+
+            <div className="modal-body">
+              <div className="notice info">
+                <div>
+                  <strong>Free Inbound Option (Cloudflare Email Routing + Email Worker):</strong>
+                </div>
+                <div style={{ marginTop: 4 }}>
+                  No paid Mailgun plan needed. Enable Cloudflare Email Routing on{" "}
+                  <span className="code-inline">{setupInfo?.domain}</span>, deploy{" "}
+                  <span className="code-inline">cloudflare-worker/worker.js</span>, and route emails
+                  to:
+                </div>
+                <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                  <span className="code-inline">{setupInfo?.cloudflare_webhook_url}</span>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(setupInfo?.cloudflare_webhook_url || "");
+                      showToast("Copied Cloudflare webhook URL");
+                    }}
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+
+              <div className="notice warning">
+                <strong>Note on MX records:</strong> Use <em>either</em> Cloudflare Email Routing MX
+                records (free inbound) <em>or</em> Mailgun MX records (paid inbound)—never mix both
+                on the same root domain. For sending, you can use Resend, free SMTP (Brevo/Gmail),
+                or Mailgun.
+              </div>
+
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                <strong>Paid Mailgun Inbound Webhook URL:</strong>{" "}
+                <span className="code-inline">{setupInfo?.webhook_url}</span>
+              </div>
+
+              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
+                Active Outbound: <strong>{setupInfo?.outbound_provider}</strong> · Cloudflare Secret{" "}
+                <strong>
+                  {setupInfo?.cloudflare_webhook_configured ? "Configured" : "Missing"}
+                </strong>{" "}
+                · Resend{" "}
+                <strong>{setupInfo?.resend_configured ? "Configured" : "Missing"}</strong> · SMTP{" "}
+                <strong>{setupInfo?.smtp_configured ? "Configured" : "Missing"}</strong> · Mailgun{" "}
+                <strong>{setupInfo?.mailgun_configured ? "Configured" : "Missing"}</strong>
+              </div>
+            </div>
+
+            <div className="modal-footer">
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Configure keys in <span className="code-inline">.env</span>
+              </span>
+              <button className="btn-secondary" onClick={() => setSetupOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && <div className={`toast ${toast.isError ? "error" : ""}`}>{toast.message}</div>}
+    </div>
+  );
+}

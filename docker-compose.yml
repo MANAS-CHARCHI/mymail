@@ -1,0 +1,21 @@
+services:
+  mailbox:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: manascharchi-mailbox
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      MAILGUN_DOMAIN: ${MAILGUN_DOMAIN:-manascharchi.com}
+      MAILGUN_DEFAULT_FROM: ${MAILGUN_DEFAULT_FROM:-m@manascharchi.com}
+      DATABASE_PATH: /data/mailbox.db
+    volumes:
+      - mailbox_data:/data
+
+volumes:
+  mailbox_data:

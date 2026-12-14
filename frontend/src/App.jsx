@@ -31,6 +31,78 @@ function parseSender(raw) {
   return { name: value || "Unknown", email: value };
 }
 
+function splitAddressList(raw) {
+  const result = [];
+  let current = "";
+  let inQuotes = false;
+  for (const ch of String(raw || "")) {
+    if (ch === '"') {
+      inQuotes = !inQuotes;
+      current += ch;
+    } else if (ch === "," && !inQuotes) {
+      if (current.trim()) result.push(current.trim());
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  if (current.trim()) result.push(current.trim());
+  return result;
+}
+
+function pickReplyFrom(refEmail, defaultFrom, domain) {
+  if (refEmail.direction === "inbound" && domain) {
+    const domainSuffix = `@${domain.toLowerCase().trim()}`;
+    const candidates = splitAddressList(refEmail.to_addr);
+    const match = candidates.find((c) => parseSender(c).email.toLowerCase().endsWith(domainSuffix));
+    if (match) return parseSender(match).email;
+  }
+  return defaultFrom;
+}
+
+function normalizeSubjectPrefix(subject, mode) {
+  const clean = String(subject || "").trim() || "(No Subject)";
+  if (mode === "forward") {
+    return /^(fwd?|fw):\s*/i.test(clean) ? clean : `Fwd: ${clean}`;
+  }
+  return /^re:\s*/i.test(clean) ? clean : `Re: ${clean}`;
+}
+
+function mergeReferences(referencesHeader, messageId) {
+  const parts = `${referencesHeader || ""} ${messageId || ""}`.trim().split(/\s+/).filter(Boolean);
+  return [...new Set(parts)].join(" ");
+}
+
+function extractPlainText(email) {
+  if (email.body_text && email.body_text.trim()) {
+    return email.body_text.trim();
+  }
+  if (email.body_html) {
+    try {
+      const doc = new DOMParser().parseFromString(email.body_html, "text/html");
+      return (doc.body?.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
+    } catch {
+      return "";
+    }
+  }
+  return "";
+}
+
+function quoteLines(text) {
+  return String(text || "")
+    .split(/\r?\n/)
+    .map((line) => (line.length > 0 ? `> ${line}` : ">"))
+    .join("\n");
+}
+
+function escapeHtml(text) {
+  return String(text || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 function getInitial(label) {
   const clean = String(label || "").replace(/^To:\s*/i, "").replace(/["'<]/g, "").trim();
   return (clean[0] || "?").toUpperCase();
@@ -147,10 +219,14 @@ export default function App() {
   });
   const [showCcBcc, setShowCcBcc] = useState(false);
   const [composeFiles, setComposeFiles] = useState([]);
+  const [composeQuote, setComposeQuote] = useState(null);
+  const [showQuotedInCompose, setShowQuotedInCompose] = useState(false);
   const [sending, setSending] = useState(false);
 
   const [toast, setToast] = useState(null);
   const searchInputRef = useRef(null);
+  const composeTextareaRef = useRef(null);
+  const composeToRef = useRef(null);
 
   const [isPwaInstalled, setIsPwaInstalled] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -320,7 +396,8 @@ export default function App() {
 
   const openCompose = useCallback(
     (mode = "new", refEmail = null) => {
-      const defaultFrom = setupInfo?.default_from || `m@${health?.domain || "manascharchi.com"}`;
+      const domain = health?.domain || "manascharchi.com";
+      const defaultFrom = setupInfo?.default_from || `m@${domain}`;
       if (mode === "new" || !refEmail) {
         setComposeData({
           from_email: defaultFrom,
@@ -332,36 +409,92 @@ export default function App() {
           in_reply_to: "",
           references: "",
         });
+        setComposeQuote(null);
+        setShowQuotedInCompose(false);
         setShowCcBcc(false);
+        setTimeout(() => composeToRef.current?.focus(), 40);
       } else if (mode === "reply" || mode === "reply_all") {
-        const subj = refEmail.subject.startsWith("Re:") ? refEmail.subject : `Re: ${refEmail.subject}`;
-        const quoted = `\n\n--- On ${formatFullDate(refEmail.created_at)}, ${refEmail.from_addr} wrote:\n${refEmail.body_text || "(HTML content)"}`;
-        const ccList = mode === "reply_all" ? refEmail.cc_addr : "";
+        const replyFrom = pickReplyFrom(refEmail, defaultFrom, domain);
+        const primaryTo =
+          refEmail.direction === "inbound"
+            ? refEmail.reply_to || refEmail.from_addr
+            : refEmail.to_addr;
+
+        let ccList = "";
+        if (mode === "reply_all") {
+          const excludeEmails = new Set([
+            parseSender(replyFrom).email.toLowerCase(),
+            ...splitAddressList(primaryTo).map((a) => parseSender(a).email.toLowerCase()),
+          ]);
+          const seen = new Set();
+          const merged = [];
+          for (const candidate of [
+            ...splitAddressList(refEmail.to_addr),
+            ...splitAddressList(refEmail.cc_addr),
+          ]) {
+            const addr = parseSender(candidate).email.toLowerCase();
+            if (!addr || excludeEmails.has(addr) || seen.has(addr)) continue;
+            seen.add(addr);
+            merged.push(candidate);
+          }
+          ccList = merged.join(", ");
+        }
+
+        const plainOriginal = extractPlainText(refEmail);
+        const headerLine = `On ${formatFullDate(refEmail.created_at)}, ${refEmail.from_addr} wrote:`;
+
         setComposeData({
-          from_email: defaultFrom,
-          to: refEmail.direction === "inbound" ? refEmail.from_addr : refEmail.to_addr,
+          from_email: replyFrom,
+          to: primaryTo,
           cc: ccList,
           bcc: "",
-          subject: subj,
-          text: quoted,
+          subject: normalizeSubjectPrefix(refEmail.subject, "reply"),
+          text: "",
           in_reply_to: refEmail.message_id || "",
-          references: [refEmail.references_header, refEmail.message_id].filter(Boolean).join(" "),
+          references: mergeReferences(refEmail.references_header, refEmail.message_id),
         });
+        setComposeQuote({
+          mode: "reply",
+          headerLine,
+          plainText: plainOriginal,
+          htmlBody: refEmail.body_html || "",
+        });
+        setShowQuotedInCompose(false);
         setShowCcBcc(Boolean(ccList));
+        setTimeout(() => composeTextareaRef.current?.focus(), 40);
       } else if (mode === "forward") {
-        const subj = refEmail.subject.startsWith("Fwd:") ? refEmail.subject : `Fwd: ${refEmail.subject}`;
-        const fwdBody = `\n\n---------- Forwarded message ---------\nFrom: ${refEmail.from_addr}\nDate: ${formatFullDate(refEmail.created_at)}\nSubject: ${refEmail.subject}\nTo: ${refEmail.to_addr}\n\n${refEmail.body_text || "(HTML content)"}`;
+        const replyFrom = pickReplyFrom(refEmail, defaultFrom, domain);
+        const plainOriginal = extractPlainText(refEmail);
+        const headerLine = [
+          "---------- Forwarded message ---------",
+          `From: ${refEmail.from_addr}`,
+          `Date: ${formatFullDate(refEmail.created_at)}`,
+          `Subject: ${refEmail.subject}`,
+          `To: ${refEmail.to_addr}`,
+          refEmail.cc_addr ? `Cc: ${refEmail.cc_addr}` : "",
+        ]
+          .filter(Boolean)
+          .join("\n");
+
         setComposeData({
-          from_email: defaultFrom,
+          from_email: replyFrom,
           to: "",
           cc: "",
           bcc: "",
-          subject: subj,
-          text: fwdBody,
+          subject: normalizeSubjectPrefix(refEmail.subject, "forward"),
+          text: "",
           in_reply_to: "",
           references: "",
         });
+        setComposeQuote({
+          mode: "forward",
+          headerLine,
+          plainText: plainOriginal,
+          htmlBody: refEmail.body_html || "",
+        });
+        setShowQuotedInCompose(true);
         setShowCcBcc(false);
+        setTimeout(() => composeToRef.current?.focus(), 40);
       }
       setComposeFiles([]);
       setMobileDrawerOpen(false);
@@ -542,11 +675,40 @@ export default function App() {
         }))
       );
 
+      let finalText = composeData.text;
+      let finalHtml = "";
+
+      if (composeQuote) {
+        const separator = finalText.trim() ? "\n\n" : "";
+        if (composeQuote.mode === "reply") {
+          const quotedText = quoteLines(composeQuote.plainText || "(No message body)");
+          finalText = `${finalText.trimEnd()}${separator}${composeQuote.headerLine}\n${quotedText}`;
+
+          const replyHtml = escapeHtml(composeData.text).replace(/\r?\n/g, "<br>");
+          const innerQuotedHtml =
+            composeQuote.htmlBody ||
+            escapeHtml(composeQuote.plainText || "").replace(/\r?\n/g, "<br>");
+          finalHtml = `<div dir="ltr">${replyHtml}</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${escapeHtml(composeQuote.headerLine)}<br></div><blockquote class="gmail_quote" style="margin:0 0 0 .8ex;border-left:1px #ccc solid;padding-left:1ex">${innerQuotedHtml}</blockquote></div>`;
+        } else {
+          finalText = `${finalText.trimEnd()}${separator}${composeQuote.headerLine}\n\n${composeQuote.plainText}`;
+
+          const introHtml = escapeHtml(composeData.text).replace(/\r?\n/g, "<br>");
+          const fwdHeaderHtml = escapeHtml(composeQuote.headerLine).replace(/\r?\n/g, "<br>");
+          const innerFwdHtml =
+            composeQuote.htmlBody ||
+            escapeHtml(composeQuote.plainText || "").replace(/\r?\n/g, "<br>");
+          finalHtml = `<div dir="ltr">${introHtml}</div><br><div class="gmail_quote"><div dir="ltr" class="gmail_attr">${fwdHeaderHtml}<br><br></div>${innerFwdHtml}</div>`;
+        }
+      }
+
       const sent = await api.sendEmail({
         ...composeData,
+        text: finalText,
+        html: finalHtml,
         attachments,
       });
       setComposeOpen(false);
+      setComposeQuote(null);
       setComposeFiles([]);
       showToast(sent.delivery_status === "dry_run" ? "Saved to Outbox" : "Message sent");
       if (folder === "outbox") {
@@ -1256,6 +1418,9 @@ export default function App() {
                     <div className="reader-to-line">
                       To {selectedEmail.to_addr}
                       {selectedEmail.cc_addr ? ` · Cc ${selectedEmail.cc_addr}` : ""}
+                      {selectedEmail.reply_to && selectedEmail.reply_to !== selectedEmail.from_addr
+                        ? ` · Reply-To ${selectedEmail.reply_to}`
+                        : ""}
                     </div>
                   </div>
                 </div>
@@ -1355,7 +1520,13 @@ export default function App() {
                 >
                   <CloseIcon size={16} />
                 </button>
-                <h2>New message</h2>
+                <h2>
+                  {composeQuote?.mode === "reply"
+                    ? "Reply"
+                    : composeQuote?.mode === "forward"
+                    ? "Forward"
+                    : "New message"}
+                </h2>
               </div>
               <button type="submit" className="modal-top-send" disabled={sending}>
                 {sending ? "Sending..." : "Send"}
@@ -1386,6 +1557,7 @@ export default function App() {
               <div className="compose-row">
                 <span className="compose-row-label">To</span>
                 <input
+                  ref={composeToRef}
                   className="compose-row-input"
                   type="text"
                   value={composeData.to}
@@ -1442,11 +1614,39 @@ export default function App() {
               </div>
 
               <textarea
+                ref={composeTextareaRef}
                 className="compose-textarea"
                 value={composeData.text}
                 onChange={(e) => setComposeData((d) => ({ ...d, text: e.target.value }))}
-                placeholder="Write a message..."
+                placeholder={composeQuote?.mode === "reply" ? "Write your reply..." : "Write a message..."}
               />
+
+              {composeQuote && (
+                <div className="compose-quote-wrap">
+                  <div className="compose-quote-bar">
+                    <button
+                      type="button"
+                      className="compose-quote-toggle"
+                      onClick={() => setShowQuotedInCompose((v) => !v)}
+                    >
+                      <span>{showQuotedInCompose ? "Hide quoted text" : "⋯ Show quoted text"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      style={{ fontSize: 11.5 }}
+                      onClick={() => setComposeQuote(null)}
+                    >
+                      Remove quote
+                    </button>
+                  </div>
+                  {showQuotedInCompose && (
+                    <pre className="compose-quote-preview">
+                      {`${composeQuote.headerLine}\n\n${composeQuote.plainText || "(Empty message)"}`}
+                    </pre>
+                  )}
+                </div>
+              )}
 
               <div className="compose-attachments-row">
                 <label className="file-trigger">

@@ -14,6 +14,7 @@ class ParsedMimeEmail:
     from_addr: str
     to_addr: str
     cc_addr: str
+    reply_to: str
     subject: str
     body_text: str
     body_html: str
@@ -60,6 +61,7 @@ def parse_raw_mime_email(
     from_addr = _safe_header(msg, "From") or envelope_from or "unknown@unknown"
     to_addr = _safe_header(msg, "To") or envelope_to
     cc_addr = _safe_header(msg, "Cc")
+    reply_to = _safe_header(msg, "Reply-To")
     subject = _safe_header(msg, "Subject") or "(No Subject)"
     message_id = _safe_header(msg, "Message-Id")
     in_reply_to = _safe_header(msg, "In-Reply-To")
@@ -111,6 +113,7 @@ def parse_raw_mime_email(
         from_addr=from_addr,
         to_addr=to_addr,
         cc_addr=cc_addr,
+        reply_to=reply_to,
         subject=subject,
         body_text=body_text,
         body_html=body_html,

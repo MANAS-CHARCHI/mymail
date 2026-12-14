@@ -37,6 +37,7 @@ class EmailDetail(EmailSummary):
     references_header: str = ""
     cc_addr: str = ""
     bcc_addr: str = ""
+    reply_to: str = ""
     body_text: str = ""
     body_html: str = ""
     raw_headers: str = ""

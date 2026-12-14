@@ -162,6 +162,7 @@ def get_email_detail_or_404(conn: sqlite3.Connection, email_id: int) -> EmailDet
         to_addr=row["to_addr"],
         cc_addr=row["cc_addr"] or "",
         bcc_addr=row["bcc_addr"] or "",
+        reply_to=row["reply_to"] or "" if "reply_to" in row.keys() else "",
         subject=row["subject"] or "(No Subject)",
         body_text=row["body_text"] or "",
         body_html=row["body_html"] or "",
@@ -185,6 +186,7 @@ def insert_email(
     to_addr: str,
     cc_addr: str = "",
     bcc_addr: str = "",
+    reply_to: str = "",
     subject: str = "(No Subject)",
     body_text: str = "",
     body_html: str = "",
@@ -205,11 +207,11 @@ def insert_email(
         """
         INSERT INTO emails (
             folder, previous_folder, direction, message_id, in_reply_to,
-            references_header, from_addr, to_addr, cc_addr, bcc_addr,
+            references_header, from_addr, to_addr, cc_addr, bcc_addr, reply_to,
             subject, body_text, body_html, snippet, is_read, is_starred,
             delivery_status, raw_headers, created_at
         )
-        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
+        VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?)
         """,
         (
             folder,
@@ -221,6 +223,7 @@ def insert_email(
             to_addr,
             cc_addr,
             bcc_addr,
+            reply_to,
             clean_subject,
             body_text,
             body_html,
@@ -409,6 +412,7 @@ def create_app() -> FastAPI:
                 from_addr=parsed.from_addr,
                 to_addr=parsed.to_addr or cfg.mailgun_default_from,
                 cc_addr=parsed.cc_addr,
+                reply_to=parsed.reply_to,
                 subject=parsed.subject,
                 body_text=parsed.body_text,
                 body_html=parsed.body_html,
@@ -448,6 +452,7 @@ def create_app() -> FastAPI:
         from_addr = str(form.get("from") or form.get("From") or form.get("sender") or "").strip()
         to_addr = str(form.get("To") or form.get("to") or form.get("recipient") or "").strip()
         cc_addr = str(form.get("Cc") or form.get("cc") or "").strip()
+        reply_to = str(form.get("Reply-To") or form.get("reply-to") or "").strip()
         subject = str(form.get("subject") or form.get("Subject") or "(No Subject)").strip()
         body_text = str(form.get("body-plain") or form.get("stripped-text") or "")
         body_html = str(form.get("body-html") or form.get("stripped-html") or "")
@@ -487,6 +492,7 @@ def create_app() -> FastAPI:
                 from_addr=from_addr,
                 to_addr=to_addr,
                 cc_addr=cc_addr,
+                reply_to=reply_to,
                 subject=subject,
                 body_text=body_text,
                 body_html=body_html,

@@ -390,4 +390,39 @@ def test_pwa_manifest_service_worker_and_icons(tmp_path: Path, monkeypatch):
     assert icon_512.headers["content-type"].startswith("image/png")
 
 
+def test_reply_to_header_and_rfc_address_splitting(tmp_path: Path, monkeypatch):
+    from email.message import EmailMessage
+    from app.outbound import _split_addrs
+
+    assert _split_addrs('"Charchi, Manas" <m@example.com>, alice@example.com') == [
+        '"Charchi, Manas" <m@example.com>',
+        "alice@example.com",
+    ]
+
+    client = build_client(
+        tmp_path,
+        monkeypatch,
+        CLOUDFLARE_WEBHOOK_SECRET="cf-secret-123",
+    )
+
+    msg = EmailMessage()
+    msg["From"] = "Notifications <noreply@service.com>"
+    msg["Reply-To"] = "Support <support@service.com>"
+    msg["To"] = "hello@manascharchi.com"
+    msg["Subject"] = "Ticket #42"
+    msg["Message-Id"] = "<ticket-42@service.com>"
+    msg.set_content("Please reply to support.")
+
+    resp = client.post(
+        "/api/webhooks/cloudflare/inbound",
+        content=msg.as_bytes(),
+        headers={"Content-Type": "message/rfc822", "X-Webhook-Secret": "cf-secret-123"},
+    )
+    assert resp.status_code == 200
+    detail = client.get(f"/api/emails/{resp.json()['id']}").json()
+    assert detail["reply_to"] == "Support <support@service.com>"
+    assert detail["to_addr"] == "hello@manascharchi.com"
+
+
+
 

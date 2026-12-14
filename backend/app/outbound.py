@@ -3,7 +3,7 @@
 import asyncio
 import base64
 from email.message import EmailMessage
-from email.utils import make_msgid
+from email.utils import formataddr, getaddresses, make_msgid
 import smtplib
 import ssl
 from typing import Optional
@@ -15,7 +15,15 @@ from .mailgun import MailgunError
 
 
 def _split_addrs(value: str) -> list[str]:
-    return [part.strip() for part in value.split(",") if part.strip()]
+    """Parse comma-separated RFC 5322 addresses while preserving quoted display names."""
+    parsed = getaddresses([value])
+    result: list[str] = []
+    for name, addr in parsed:
+        clean_addr = addr.strip()
+        if not clean_addr:
+            continue
+        result.append(formataddr((name.strip(), clean_addr)) if name.strip() else clean_addr)
+    return result
 
 
 async def send_via_resend(

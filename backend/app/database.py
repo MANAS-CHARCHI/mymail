@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS emails (
     to_addr TEXT NOT NULL,
     cc_addr TEXT DEFAULT '',
     bcc_addr TEXT DEFAULT '',
+    reply_to TEXT DEFAULT '',
     subject TEXT NOT NULL DEFAULT '(No Subject)',
     body_text TEXT DEFAULT '',
     body_html TEXT DEFAULT '',
@@ -54,10 +55,13 @@ CREATE INDEX IF NOT EXISTS idx_attachments_email_id
 
 
 def init_db(db_path: Path) -> None:
-    """Create tables and indexes if they do not exist."""
+    """Create tables and indexes if they do not exist, and run safe column migrations."""
     db_path.parent.mkdir(parents=True, exist_ok=True)
     with sqlite3.connect(db_path) as conn:
         conn.executescript(SCHEMA_SQL)
+        cols = {row[1] for row in conn.execute("PRAGMA table_info(emails)").fetchall()}
+        if "reply_to" not in cols:
+            conn.execute("ALTER TABLE emails ADD COLUMN reply_to TEXT DEFAULT ''")
         conn.commit()
 
 

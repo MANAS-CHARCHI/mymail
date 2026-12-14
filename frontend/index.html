@@ -12,6 +12,14 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <title>mymail · manascharchi.com</title>
+    <script>
+      window.__deferredPwaPrompt = null;
+      window.addEventListener("beforeinstallprompt", function (e) {
+        e.preventDefault();
+        window.__deferredPwaPrompt = e;
+        window.dispatchEvent(new Event("pwa-prompt-ready"));
+      });
+    </script>
   </head>
   <body>
     <div id="root"></div>

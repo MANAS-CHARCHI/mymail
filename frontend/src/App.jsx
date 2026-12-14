@@ -159,8 +159,9 @@ export default function App() {
       window.navigator?.standalone === true
     );
   });
-  const [installPromptEvent, setInstallPromptEvent] = useState(null);
-  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const [installPromptEvent, setInstallPromptEvent] = useState(() =>
+    typeof window !== "undefined" ? window.__deferredPwaPrompt || null : null
+  );
   const [installDismissed, setInstallDismissed] = useState(() => {
     try {
       return sessionStorage.getItem("pwa_banner_dismissed") === "1";
@@ -174,38 +175,49 @@ export default function App() {
     const checkStandalone = () => {
       setIsPwaInstalled(Boolean(media?.matches || window.navigator?.standalone === true));
     };
+    const syncPrompt = () => {
+      if (window.__deferredPwaPrompt) {
+        setInstallPromptEvent(window.__deferredPwaPrompt);
+      }
+    };
     const onBeforeInstallPrompt = (e) => {
       e.preventDefault();
+      window.__deferredPwaPrompt = e;
       setInstallPromptEvent(e);
     };
     const onAppInstalled = () => {
       setIsPwaInstalled(true);
+      window.__deferredPwaPrompt = null;
       setInstallPromptEvent(null);
-      setInstallHelpOpen(false);
       setToast({ message: "mymail installed", isError: false });
     };
 
     checkStandalone();
+    syncPrompt();
     media?.addEventListener?.("change", checkStandalone);
+    window.addEventListener("pwa-prompt-ready", syncPrompt);
     window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
     window.addEventListener("appinstalled", onAppInstalled);
     return () => {
       media?.removeEventListener?.("change", checkStandalone);
+      window.removeEventListener("pwa-prompt-ready", syncPrompt);
       window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
       window.removeEventListener("appinstalled", onAppInstalled);
     };
   }, []);
 
+  const canDirectInstall = !isPwaInstalled && Boolean(installPromptEvent);
+
   const handleInstallApp = async () => {
-    if (installPromptEvent) {
-      installPromptEvent.prompt();
-      const choice = await installPromptEvent.userChoice.catch(() => null);
-      if (choice?.outcome === "accepted") {
-        setInstallPromptEvent(null);
-      }
-      return;
+    const promptEvt = installPromptEvent || window.__deferredPwaPrompt;
+    if (!promptEvt) return;
+    await promptEvt.prompt();
+    const choice = await promptEvt.userChoice.catch(() => null);
+    window.__deferredPwaPrompt = null;
+    setInstallPromptEvent(null);
+    if (choice?.outcome === "accepted") {
+      setIsPwaInstalled(true);
     }
-    setInstallHelpOpen(true);
   };
 
   const dismissInstallBanner = () => {
@@ -366,7 +378,6 @@ export default function App() {
       const inInput = tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable;
       if (e.key === "Escape") {
         if (composeOpen) setComposeOpen(false);
-        else if (installHelpOpen) setInstallHelpOpen(false);
         else if (mobileDrawerOpen) setMobileDrawerOpen(false);
         else if (selectedId) {
           setSelectedId(null);
@@ -400,7 +411,6 @@ export default function App() {
   }, [
     authNeeded,
     composeOpen,
-    installHelpOpen,
     mobileDrawerOpen,
     selectedId,
     selectedEmail,
@@ -669,7 +679,7 @@ export default function App() {
       </nav>
 
       <div className="sidebar-footer">
-        {!isPwaInstalled && (
+        {canDirectInstall && (
           <button className="btn-install-quiet" onClick={handleInstallApp}>
             <DownloadIcon size={14} />
             <span>Install app</span>
@@ -740,7 +750,7 @@ export default function App() {
           <button type="submit" className="btn-primary btn-block">
             Sign in
           </button>
-          {!isPwaInstalled && (
+          {canDirectInstall && (
             <button
               type="button"
               className="btn-install-quiet"
@@ -776,7 +786,7 @@ export default function App() {
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
-          {!isPwaInstalled && (
+          {canDirectInstall && (
             <button className="btn-subtle" onClick={handleInstallApp}>
               <DownloadIcon size={13} />
               <span>Install</span>
@@ -803,7 +813,7 @@ export default function App() {
 
       {/* Email List Pane */}
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
-        {!isPwaInstalled && !installDismissed && (
+        {canDirectInstall && !installDismissed && (
           <div className="pwa-banner">
             <span>
               <strong>mymail</strong> works offline-ready as an app.
@@ -1471,50 +1481,6 @@ export default function App() {
               </button>
             </div>
           </form>
-        </div>
-      )}
-
-      {/* Install PWA Instructions Modal */}
-      {installHelpOpen && (
-        <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 440 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Install mymail</h2>
-              <button
-                className="btn-icon"
-                onClick={() => setInstallHelpOpen(false)}
-                aria-label="Close"
-              >
-                <CloseIcon size={16} />
-              </button>
-            </div>
-            <div className="modal-body">
-              <div className="notice info">
-                Install <strong>mymail</strong> as a standalone app on your device:
-              </div>
-              <div style={{ fontSize: 13.5, lineHeight: 1.6, color: "var(--text-secondary)" }}>
-                <p style={{ margin: "0 0 8px" }}>
-                  <strong>Android (Chrome):</strong> Menu <strong>⋮ → Install app</strong>.
-                </p>
-                <p style={{ margin: "0 0 8px" }}>
-                  <strong>iPhone / iPad (Safari):</strong> Tap <strong>Share</strong>, then{" "}
-                  <strong>Add to Home Screen</strong>.
-                </p>
-                <p style={{ margin: 0 }}>
-                  <strong>Desktop (Chrome / Edge):</strong> Click the{" "}
-                  <span className="code-inline">Install</span> icon in the address bar.
-                </p>
-              </div>
-            </div>
-            <div className="modal-footer">
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Auto-updates when new versions deploy
-              </span>
-              <button className="btn-subtle" onClick={() => setInstallHelpOpen(false)}>
-                Close
-              </button>
-            </div>
-          </div>
         </div>
       )}
 

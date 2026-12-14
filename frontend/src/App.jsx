@@ -1,15 +1,35 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, getStoredToken, setStoredToken } from "./api.js";
+import {
+  ArrowLeftIcon,
+  CloseIcon,
+  DownloadIcon,
+  EditIcon,
+  ForwardIcon,
+  InboxIcon,
+  LockIcon,
+  MailIcon,
+  MenuIcon,
+  PaperclipIcon,
+  RefreshIcon,
+  ReplyIcon,
+  RotateCcwIcon,
+  SearchIcon,
+  SendIcon,
+  StarIcon,
+  TrashIcon,
+} from "./icons.jsx";
 
+// Muted, editorial avatar palette
 const AVATAR_PALETTE = [
+  { bg: "#e2e8f0", fg: "#334155" }, // slate
+  { bg: "#dbeafe", fg: "#1e40af" }, // cobalt
+  { bg: "#dcfce7", fg: "#166534" }, // sage
+  { bg: "#fef3c7", fg: "#92400e" }, // ochre
   { bg: "#e0e7ff", fg: "#3730a3" }, // indigo
-  { bg: "#dbeafe", fg: "#1d4ed8" }, // blue
-  { bg: "#cffafe", fg: "#0e7490" }, // cyan
-  { bg: "#d1fae5", fg: "#047857" }, // emerald
-  { bg: "#fef3c7", fg: "#b45309" }, // amber
-  { bg: "#fce7f3", fg: "#be185d" }, // pink
-  { bg: "#ede9fe", fg: "#6d28d9" }, // violet
-  { bg: "#ffedd5", fg: "#c2410c" }, // orange
+  { bg: "#f1f5f9", fg: "#475569" }, // stone
+  { bg: "#fce7f3", fg: "#9d174d" }, // rose
+  { bg: "#ccfbf1", fg: "#115e59" }, // teal
 ];
 
 function formatDate(iso) {
@@ -85,7 +105,7 @@ function wrapEmailHtml(rawHtml) {
   }
   img { max-width: 100%; height: auto; }
   pre { white-space: pre-wrap; }
-  a { color: #4f46e5; }
+  a { color: #2563eb; }
 </style>
 </head>
 <body>${rawHtml}</body>
@@ -164,7 +184,7 @@ export default function App() {
       setIsPwaInstalled(true);
       setInstallPromptEvent(null);
       setInstallHelpOpen(false);
-      setToast({ message: "mymail app installed!", isError: false });
+      setToast({ message: "mymail installed", isError: false });
     };
 
     checkStandalone();
@@ -339,10 +359,10 @@ export default function App() {
     try {
       if (action === "restore") {
         await api.updateEmail(email.id, { folder: "restore" });
-        showToast("Restored email");
+        showToast("Restored to folder");
       } else if (action === "delete_forever") {
         await api.deleteEmail(email.id, true);
-        showToast("Deleted permanently");
+        showToast("Permanently deleted");
       } else {
         await api.deleteEmail(email.id, false);
         showToast("Moved to Trash");
@@ -372,7 +392,7 @@ export default function App() {
       setCheckedIds([]);
       setMobileSelectMode(false);
       await loadEmails();
-      showToast("Updated selected emails");
+      showToast("Updated selected messages");
     } catch (err) {
       showToast(err.message, true);
     }
@@ -445,9 +465,7 @@ export default function App() {
       });
       setComposeOpen(false);
       setComposeFiles([]);
-      showToast(
-        sent.delivery_status === "dry_run" ? "Saved to Outbox (Dry-Run mode)" : "Email sent"
-      );
+      showToast(sent.delivery_status === "dry_run" ? "Saved to Outbox" : "Message sent");
       if (folder === "outbox") {
         await loadEmails();
         setSelectedId(sent.id);
@@ -465,13 +483,13 @@ export default function App() {
   const handleSimulateInbound = async () => {
     try {
       const created = await api.simulateInbound({
-        from_addr: "Cloudflare Tester <hello@example.com>",
+        from_addr: "Alice <alice@example.com>",
         to_addr: setupInfo?.default_from || "m@manascharchi.com",
         subject: `Test message (${new Date().toLocaleTimeString()})`,
         body_text:
-          "Hi Manas!\n\nThis simulated email shows how incoming emails appear in mymail.\n\nCheers,\nTest Sender",
+          "Hi Manas,\n\nThis is a sample message in mymail.\n\nBest,\nAlice",
       });
-      showToast("Simulated email added to Inbox");
+      showToast("Sample message added to Inbox");
       setFolder("inbox");
       setMobileDrawerOpen(false);
       await loadEmails();
@@ -515,16 +533,20 @@ export default function App() {
       </div>
 
       <button className="compose-btn" onClick={() => openCompose("new")}>
-        <span>✎ Compose</span>
+        <EditIcon size={15} />
+        <span>Compose</span>
       </button>
 
       <nav className="nav-section">
-        <div className="nav-label">Folders</div>
+        <div className="nav-label">Mailbox</div>
         <button
           className={`nav-item ${folder === "inbox" ? "active" : ""}`}
           onClick={() => handleFolderChange("inbox")}
         >
-          <span className="nav-item-left">📥 Inbox</span>
+          <span className="nav-item-left">
+            <InboxIcon size={15} />
+            <span>Inbox</span>
+          </span>
           <span className="badge">
             {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
           </span>
@@ -533,23 +555,29 @@ export default function App() {
           className={`nav-item ${folder === "outbox" ? "active" : ""}`}
           onClick={() => handleFolderChange("outbox")}
         >
-          <span className="nav-item-left">📤 Outbox</span>
+          <span className="nav-item-left">
+            <SendIcon size={15} />
+            <span>Outbox</span>
+          </span>
           <span className="badge">{counts.outbox}</span>
         </button>
         <button
           className={`nav-item ${folder === "trash" ? "active" : ""}`}
           onClick={() => handleFolderChange("trash")}
         >
-          <span className="nav-item-left">🗑 Trash</span>
+          <span className="nav-item-left">
+            <TrashIcon size={15} />
+            <span>Trash</span>
+          </span>
           <span className="badge">{counts.trash}</span>
         </button>
       </nav>
 
       <nav className="nav-section">
-        <div className="nav-label">Filter</div>
+        <div className="nav-label">View</div>
         {[
           ["all", "All messages"],
-          ["unread", "Unread only"],
+          ["unread", "Unread"],
           ["starred", "Starred"],
         ].map(([key, label]) => (
           <button
@@ -568,7 +596,8 @@ export default function App() {
       <div className="sidebar-footer">
         {!isPwaInstalled && (
           <button className="btn-install" onClick={handleInstallApp}>
-            ⬇ Download mymail PWA
+            <DownloadIcon size={14} />
+            <span>Download PWA</span>
           </button>
         )}
         {setupInfo?.allow_simulate_inbound && (
@@ -585,7 +614,8 @@ export default function App() {
               setAuthNeeded(true);
             }}
           >
-            Lock mymail
+            <LockIcon size={14} />
+            <span>Lock</span>
           </button>
         )}
       </div>
@@ -600,19 +630,17 @@ export default function App() {
             <img className="auth-brand-icon" src="/icons/icon.svg" alt="mymail" />
             <div>
               <h1>mymail</h1>
-              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                {health?.domain || "manascharchi.com"}
-              </div>
+              <div className="auth-domain">{health?.domain || "manascharchi.com"}</div>
             </div>
           </div>
-          <p>Enter your password to access your inbox.</p>
+          <p className="auth-sub">Sign in with your dashboard password to continue.</p>
           <div className="field" style={{ marginBottom: 14 }}>
             <label>Password</label>
             <input
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="Enter password"
+              placeholder="Password"
               autoFocus
               required
             />
@@ -623,16 +651,17 @@ export default function App() {
             </div>
           )}
           <button type="submit" className="compose-btn">
-            Sign In to mymail
+            Sign In
           </button>
           {!isPwaInstalled && (
             <button
               type="button"
-              className="btn-secondary btn-accent"
+              className="btn-secondary"
               style={{ width: "100%", marginTop: 10 }}
               onClick={handleInstallApp}
             >
-              ⬇ Download mymail App (PWA)
+              <DownloadIcon size={14} />
+              <span>Download mymail App</span>
             </button>
           )}
         </form>
@@ -650,19 +679,20 @@ export default function App() {
             onClick={() => setMobileDrawerOpen(true)}
             aria-label="Open menu"
           >
-            ☰
+            <MenuIcon size={18} />
           </button>
-          <span className="mobile-folder-title">mymail · {folder}</span>
+          <span className="mobile-folder-title">{folder}</span>
           <span className="mobile-folder-count">{activeFolderCount}</span>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {!isPwaInstalled && (
-            <button className="btn-install" onClick={handleInstallApp}>
-              ⬇ Download
+            <button className="btn-install-solid" onClick={handleInstallApp}>
+              <DownloadIcon size={13} />
+              <span>Download</span>
             </button>
           )}
-          <button className="btn-secondary mobile-refresh-btn" onClick={loadEmails} title="Refresh">
-            {loadingList ? "..." : "↻"}
+          <button className="btn-secondary btn-icon" onClick={loadEmails} title="Refresh">
+            <RefreshIcon size={15} />
           </button>
         </div>
       </header>
@@ -683,15 +713,13 @@ export default function App() {
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
         {!isPwaInstalled && !installDismissed && (
           <div className="pwa-banner">
-            <span>
-              <strong>mymail app not downloaded:</strong> Install this PWA for fast access.
-            </span>
+            <span>Install <strong>mymail</strong> as an app on this device.</span>
             <div className="pwa-banner-actions">
-              <button className="btn-install" onClick={handleInstallApp}>
-                Download PWA
+              <button className="btn-install-solid" onClick={handleInstallApp}>
+                Download
               </button>
               <button className="btn-ghost" onClick={dismissInstallBanner} title="Dismiss">
-                ✕
+                <CloseIcon size={14} />
               </button>
             </div>
           </div>
@@ -700,18 +728,7 @@ export default function App() {
         <div className="list-header">
           <div className="search-row">
             <div className="search-input-wrap">
-              <svg
-                className="search-icon"
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-              >
-                <circle cx="11" cy="11" r="8" />
-                <path d="m21 21-4.3-4.3" />
-              </svg>
+              <SearchIcon size={14} className="search-icon" />
               <input
                 className="search-input"
                 type="search"
@@ -731,8 +748,12 @@ export default function App() {
             >
               {mobileSelectMode ? "Done" : "Select"}
             </button>
-            <button className="btn-secondary desktop-check-only" onClick={loadEmails} title="Refresh">
-              {loadingList ? "..." : "↻"}
+            <button
+              className="btn-secondary btn-icon desktop-check-only"
+              onClick={loadEmails}
+              title="Refresh"
+            >
+              <RefreshIcon size={15} />
             </button>
           </div>
 
@@ -742,7 +763,12 @@ export default function App() {
                 className={mobileSelectMode ? "" : "desktop-check-only"}
                 style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
               >
-                <input type="checkbox" checked={allChecked} onChange={toggleAllChecked} />
+                <input
+                  className="row-checkbox"
+                  type="checkbox"
+                  checked={allChecked}
+                  onChange={toggleAllChecked}
+                />
                 <span>
                   {checkedIds.length > 0
                     ? `${checkedIds.length} selected`
@@ -791,14 +817,16 @@ export default function App() {
         <div className="email-list">
           {emails.length === 0 ? (
             <div className="empty-state">
-              <div className="empty-badge">✉</div>
-              <h3>No emails in {folder}</h3>
+              <div className="empty-badge">
+                <MailIcon size={22} />
+              </div>
+              <h3>No messages in {folder}</h3>
               <p>
                 {folder === "inbox"
-                  ? "Incoming emails to manascharchi.com will appear here."
+                  ? "New messages sent to manascharchi.com will appear here."
                   : folder === "outbox"
-                  ? "Emails you send from mymail appear here."
-                  : "Deleted messages stay in Trash until permanently removed."}
+                  ? "Messages you send from mymail appear here."
+                  : "Deleted messages remain here until permanently removed."}
               </p>
             </div>
           ) : (
@@ -866,7 +894,7 @@ export default function App() {
                       onClick={(e) => handleToggleStar(email, e)}
                       title={email.is_starred ? "Unstar" : "Star"}
                     >
-                      {email.is_starred ? "★" : "☆"}
+                      <StarIcon size={14} filled={email.is_starred} />
                     </button>
                   </div>
 
@@ -883,11 +911,12 @@ export default function App() {
                       <span className="email-snippet">{email.snippet || "(Empty body)"}</span>
                       {email.attachment_count > 0 && (
                         <span className="mini-tag" title="Has attachments">
-                          📎 {email.attachment_count}
+                          <PaperclipIcon size={11} />
+                          <span>{email.attachment_count}</span>
                         </span>
                       )}
                       {email.delivery_status === "dry_run" && (
-                        <span className="mini-tag dry">Dry-Run</span>
+                        <span className="mini-tag dry">Draft/Dry-Run</span>
                       )}
                     </div>
                   </div>
@@ -901,7 +930,7 @@ export default function App() {
       {/* Mobile Floating Compose Button */}
       {!selectedId && !composeOpen && (
         <button className="mobile-fab" onClick={() => openCompose("new")}>
-          <span>✎</span>
+          <EditIcon size={15} />
           <span>Compose</span>
         </button>
       )}
@@ -910,9 +939,11 @@ export default function App() {
       <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
         {!selectedEmail ? (
           <div className="empty-state">
-            <div className="empty-badge">✉</div>
-            <h3>{loadingDetail ? "Loading email..." : "Welcome to mymail"}</h3>
-            <p>Select any email on the left to read, reply, or forward.</p>
+            <div className="empty-badge">
+              <MailIcon size={22} />
+            </div>
+            <h3>{loadingDetail ? "Loading message..." : "Select a message"}</h3>
+            <p>Choose a message from the list to read, reply, or forward.</p>
           </div>
         ) : (
           <>
@@ -925,34 +956,38 @@ export default function App() {
                     setSelectedEmail(null);
                   }}
                 >
-                  ← Back
+                  <ArrowLeftIcon size={14} />
+                  <span>Back</span>
                 </button>
                 <button
-                  className="btn-secondary btn-accent"
+                  className="btn-secondary"
                   onClick={() => openCompose("reply", selectedEmail)}
                 >
-                  Reply
+                  <ReplyIcon size={14} />
+                  <span>Reply</span>
                 </button>
                 <button
                   className="btn-secondary"
                   onClick={() => openCompose("reply_all", selectedEmail)}
                 >
-                  Reply All
+                  <span>Reply All</span>
                 </button>
                 <button
                   className="btn-secondary"
                   onClick={() => openCompose("forward", selectedEmail)}
                 >
-                  Forward
+                  <ForwardIcon size={14} />
+                  <span>Forward</span>
                 </button>
                 <button className="btn-secondary" onClick={() => handleToggleRead(selectedEmail)}>
-                  {selectedEmail.is_read ? "Unread" : "Read"}
+                  {selectedEmail.is_read ? "Mark Unread" : "Mark Read"}
                 </button>
                 <button
-                  className="btn-secondary"
+                  className="btn-secondary btn-icon"
                   onClick={() => handleToggleStar(selectedEmail)}
+                  title={selectedEmail.is_starred ? "Unstar" : "Star"}
                 >
-                  {selectedEmail.is_starred ? "★" : "☆"}
+                  <StarIcon size={14} filled={selectedEmail.is_starred} />
                 </button>
               </div>
 
@@ -972,13 +1007,15 @@ export default function App() {
                       className="btn-secondary"
                       onClick={() => handleMoveOrDelete(selectedEmail, "restore")}
                     >
-                      Restore
+                      <RotateCcwIcon size={14} />
+                      <span>Restore</span>
                     </button>
                     <button
                       className="btn-secondary btn-danger"
                       onClick={() => handleMoveOrDelete(selectedEmail, "delete_forever")}
                     >
-                      Delete
+                      <TrashIcon size={14} />
+                      <span>Delete</span>
                     </button>
                   </>
                 ) : (
@@ -986,7 +1023,8 @@ export default function App() {
                     className="btn-secondary btn-danger"
                     onClick={() => handleMoveOrDelete(selectedEmail, "trash")}
                   >
-                    Trash
+                    <TrashIcon size={14} />
+                    <span>Trash</span>
                   </button>
                 )}
               </div>
@@ -1021,12 +1059,12 @@ export default function App() {
                   <div>
                     <strong>Date:</strong> {formatFullDate(selectedEmail.created_at)}{" "}
                     {selectedEmail.delivery_status === "dry_run" && (
-                      <span className="mini-tag dry" style={{ marginLeft: 8 }}>
+                      <span className="mini-tag dry" style={{ marginLeft: 6 }}>
                         Dry-Run
                       </span>
                     )}
                     {selectedEmail.delivery_status === "sent" && (
-                      <span className="mini-tag sent" style={{ marginLeft: 8 }}>
+                      <span className="mini-tag sent" style={{ marginLeft: 6 }}>
                         Sent
                       </span>
                     )}
@@ -1047,7 +1085,7 @@ export default function App() {
                         .catch((err) => showToast(err.message, true))
                     }
                   >
-                    <span>📎</span>
+                    <PaperclipIcon size={13} />
                     <span>{att.filename}</span>
                     <span style={{ color: "var(--text-muted)" }}>
                       ({formatBytes(att.size_bytes)})
@@ -1086,21 +1124,22 @@ export default function App() {
             onSubmit={handleSend}
           >
             <div className="modal-header">
-              <h2>New Message · mymail</h2>
+              <h2>New Message</h2>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={() => setComposeOpen(false)}
+                aria-label="Close"
               >
-                ✕
+                <CloseIcon size={16} />
               </button>
             </div>
 
             <div className="modal-body">
               {health?.dry_run && (
                 <div className="notice warning">
-                  <strong>Dry-Run Mode:</strong> No outbound provider key is active. Messages will
-                  be stored in Outbox without sending externally.
+                  <strong>Dry-Run Mode:</strong> No outbound provider key is configured. Messages
+                  will be saved to Outbox without sending externally.
                 </div>
               )}
 
@@ -1206,7 +1245,7 @@ export default function App() {
                 Cancel
               </button>
               <button type="submit" className="compose-btn" style={{ width: "auto" }} disabled={sending}>
-                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox" : "Send Email"}
+                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox" : "Send"}
               </button>
             </div>
           </form>
@@ -1216,36 +1255,38 @@ export default function App() {
       {/* Download / Install PWA Instructions Modal */}
       {installHelpOpen && (
         <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" style={{ maxWidth: 460 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Download mymail App (PWA)</h2>
-              <button className="btn-ghost" onClick={() => setInstallHelpOpen(false)}>
-                ✕
+              <h2>Install mymail</h2>
+              <button
+                className="btn-ghost"
+                onClick={() => setInstallHelpOpen(false)}
+                aria-label="Close"
+              >
+                <CloseIcon size={16} />
               </button>
             </div>
             <div className="modal-body">
               <div className="notice info">
-                Install <strong>mymail</strong> as a standalone app on your phone or computer:
+                Install <strong>mymail</strong> as a standalone app on your device:
               </div>
-              <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
+              <div style={{ fontSize: 13.5, lineHeight: 1.6, color: "var(--text-secondary)" }}>
                 <p style={{ margin: "0 0 8px" }}>
-                  <strong>Android (Chrome):</strong> Tap menu <strong>⋮ → Install app</strong> (or{" "}
-                  <strong>Add to Home screen</strong>).
+                  <strong>Android (Chrome):</strong> Open menu <strong>⋮ → Install app</strong>.
                 </p>
                 <p style={{ margin: "0 0 8px" }}>
-                  <strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> button,
-                  then tap <strong>Add to Home Screen</strong>.
+                  <strong>iPhone / iPad (Safari):</strong> Tap <strong>Share</strong>, then{" "}
+                  <strong>Add to Home Screen</strong>.
                 </p>
                 <p style={{ margin: 0 }}>
                   <strong>Desktop (Chrome / Edge):</strong> Click the{" "}
-                  <span className="code-inline">Install</span> icon in the address bar, or open menu{" "}
-                  <strong>⋮ → Install mymail</strong>.
+                  <span className="code-inline">Install</span> icon in the address bar.
                 </p>
               </div>
             </div>
             <div className="modal-footer">
               <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Auto-updates when new versions deploy
+                Updates automatically in the background
               </span>
               <button className="btn-secondary" onClick={() => setInstallHelpOpen(false)}>
                 Close

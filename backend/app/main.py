@@ -278,8 +278,8 @@ def create_app() -> FastAPI:
     init_db(settings.resolved_database_path)
 
     app = FastAPI(
-        title="Domain Mailbox",
-        description="Lightweight FastAPI + SQLite + Mailgun domain mailbox",
+        title="mymail",
+        description="Lightweight FastAPI + SQLite + Cloudflare/Resend/Mailgun domain mailbox",
         version="1.0.0",
         lifespan=lifespan,
     )

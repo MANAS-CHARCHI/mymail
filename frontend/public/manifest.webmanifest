@@ -1,14 +1,14 @@
 {
   "id": "/",
-  "name": "Mailbox · manascharchi.com",
-  "short_name": "Mailbox",
-  "description": "Lightweight domain mailbox for manascharchi.com",
+  "name": "mymail · manascharchi.com",
+  "short_name": "mymail",
+  "description": "mymail domain inbox for manascharchi.com",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f6f7fb",
-  "theme_color": "#2563eb",
+  "background_color": "#eef2ff",
+  "theme_color": "#312e81",
   "icons": [
     {
       "src": "/icons/icon-192.png",

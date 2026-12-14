@@ -1,6 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { api, getStoredToken, setStoredToken } from "./api.js";
 
+const AVATAR_PALETTE = [
+  { bg: "#e0e7ff", fg: "#3730a3" }, // indigo
+  { bg: "#dbeafe", fg: "#1d4ed8" }, // blue
+  { bg: "#cffafe", fg: "#0e7490" }, // cyan
+  { bg: "#d1fae5", fg: "#047857" }, // emerald
+  { bg: "#fef3c7", fg: "#b45309" }, // amber
+  { bg: "#fce7f3", fg: "#be185d" }, // pink
+  { bg: "#ede9fe", fg: "#6d28d9" }, // violet
+  { bg: "#ffedd5", fg: "#c2410c" }, // orange
+];
+
 function formatDate(iso) {
   if (!iso) return "";
   const d = new Date(iso);
@@ -34,6 +45,15 @@ function getInitial(label) {
   return (clean[0] || "?").toUpperCase();
 }
 
+function getAvatarColors(label) {
+  const text = String(label || "m");
+  let hash = 0;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) >>> 0;
+  }
+  return AVATAR_PALETTE[hash % AVATAR_PALETTE.length];
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -59,12 +79,13 @@ function wrapEmailHtml(rawHtml) {
     padding: 0;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
-    line-height: 1.6;
+    line-height: 1.65;
     color: #0f172a;
     word-break: break-word;
   }
   img { max-width: 100%; height: auto; }
   pre { white-space: pre-wrap; }
+  a { color: #4f46e5; }
 </style>
 </head>
 <body>${rawHtml}</body>
@@ -110,7 +131,6 @@ export default function App() {
   const [composeFiles, setComposeFiles] = useState([]);
   const [sending, setSending] = useState(false);
 
-  const [setupOpen, setSetupOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
   const [isPwaInstalled, setIsPwaInstalled] = useState(() => {
@@ -144,7 +164,7 @@ export default function App() {
       setIsPwaInstalled(true);
       setInstallPromptEvent(null);
       setInstallHelpOpen(false);
-      setToast({ message: "Mailbox app installed!", isError: false });
+      setToast({ message: "mymail app installed!", isError: false });
     };
 
     checkStandalone();
@@ -449,7 +469,7 @@ export default function App() {
         to_addr: setupInfo?.default_from || "m@manascharchi.com",
         subject: `Test message (${new Date().toLocaleTimeString()})`,
         body_text:
-          "Hi Manas!\n\nThis simulated email shows how incoming domain emails appear in your Inbox.\n\nCheers,\nTest Sender",
+          "Hi Manas!\n\nThis simulated email shows how incoming emails appear in mymail.\n\nCheers,\nTest Sender",
       });
       showToast("Simulated email added to Inbox");
       setFolder("inbox");
@@ -487,14 +507,15 @@ export default function App() {
   const renderSidebarContent = () => (
     <>
       <div className="brand-box">
-        <div className="brand-title">
-          <span>Mailbox</span>
+        <img className="brand-logo" src="/icons/icon.svg" alt="mymail" />
+        <div>
+          <div className="brand-title">mymail</div>
+          <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
         </div>
-        <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
       </div>
 
       <button className="compose-btn" onClick={() => openCompose("new")}>
-        <span>+ Compose</span>
+        <span>✎ Compose</span>
       </button>
 
       <nav className="nav-section">
@@ -503,7 +524,7 @@ export default function App() {
           className={`nav-item ${folder === "inbox" ? "active" : ""}`}
           onClick={() => handleFolderChange("inbox")}
         >
-          <span className="nav-item-left">Inbox</span>
+          <span className="nav-item-left">📥 Inbox</span>
           <span className="badge">
             {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
           </span>
@@ -512,14 +533,14 @@ export default function App() {
           className={`nav-item ${folder === "outbox" ? "active" : ""}`}
           onClick={() => handleFolderChange("outbox")}
         >
-          <span className="nav-item-left">Outbox</span>
+          <span className="nav-item-left">📤 Outbox</span>
           <span className="badge">{counts.outbox}</span>
         </button>
         <button
           className={`nav-item ${folder === "trash" ? "active" : ""}`}
           onClick={() => handleFolderChange("trash")}
         >
-          <span className="nav-item-left">Trash</span>
+          <span className="nav-item-left">🗑 Trash</span>
           <span className="badge">{counts.trash}</span>
         </button>
       </nav>
@@ -547,7 +568,7 @@ export default function App() {
       <div className="sidebar-footer">
         {!isPwaInstalled && (
           <button className="btn-install" onClick={handleInstallApp}>
-            ⬇ Download PWA App
+            ⬇ Download mymail PWA
           </button>
         )}
         {setupInfo?.allow_simulate_inbound && (
@@ -555,15 +576,6 @@ export default function App() {
             Simulate Test Email
           </button>
         )}
-        <button
-          className="btn-secondary"
-          onClick={() => {
-            setMobileDrawerOpen(false);
-            setSetupOpen(true);
-          }}
-        >
-          DNS &amp; Routing Setup
-        </button>
         {health?.auth_required && (
           <button
             className="btn-ghost"
@@ -573,7 +585,7 @@ export default function App() {
               setAuthNeeded(true);
             }}
           >
-            Lock Mailbox
+            Lock mymail
           </button>
         )}
       </div>
@@ -584,15 +596,23 @@ export default function App() {
     return (
       <div className="auth-screen">
         <form className="auth-card" onSubmit={handleLogin}>
-          <h1>Domain Mailbox</h1>
-          <p>Enter your dashboard password for {health?.domain || "manascharchi.com"}.</p>
+          <div className="auth-brand">
+            <img className="auth-brand-icon" src="/icons/icon.svg" alt="mymail" />
+            <div>
+              <h1>mymail</h1>
+              <div style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                {health?.domain || "manascharchi.com"}
+              </div>
+            </div>
+          </div>
+          <p>Enter your password to access your inbox.</p>
           <div className="field" style={{ marginBottom: 14 }}>
             <label>Password</label>
             <input
               type="password"
               value={passwordInput}
               onChange={(e) => setPasswordInput(e.target.value)}
-              placeholder="Dashboard password"
+              placeholder="Enter password"
               autoFocus
               required
             />
@@ -603,16 +623,16 @@ export default function App() {
             </div>
           )}
           <button type="submit" className="compose-btn">
-            Sign In
+            Sign In to mymail
           </button>
           {!isPwaInstalled && (
             <button
               type="button"
-              className="btn-secondary"
+              className="btn-secondary btn-accent"
               style={{ width: "100%", marginTop: 10 }}
               onClick={handleInstallApp}
             >
-              ⬇ Download PWA App
+              ⬇ Download mymail App (PWA)
             </button>
           )}
         </form>
@@ -632,16 +652,16 @@ export default function App() {
           >
             ☰
           </button>
-          <span className="mobile-folder-title">{folder}</span>
+          <span className="mobile-folder-title">mymail · {folder}</span>
           <span className="mobile-folder-count">{activeFolderCount}</span>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {!isPwaInstalled && (
             <button className="btn-install" onClick={handleInstallApp}>
-              ⬇ Download PWA
+              ⬇ Download
             </button>
           )}
-          <button className="btn-secondary" onClick={loadEmails} title="Refresh">
+          <button className="btn-secondary mobile-refresh-btn" onClick={loadEmails} title="Refresh">
             {loadingList ? "..." : "↻"}
           </button>
         </div>
@@ -664,7 +684,7 @@ export default function App() {
         {!isPwaInstalled && !installDismissed && (
           <div className="pwa-banner">
             <span>
-              <strong>App not downloaded:</strong> Install this PWA on your device.
+              <strong>mymail app not downloaded:</strong> Install this PWA for fast access.
             </span>
             <div className="pwa-banner-actions">
               <button className="btn-install" onClick={handleInstallApp}>
@@ -771,12 +791,13 @@ export default function App() {
         <div className="email-list">
           {emails.length === 0 ? (
             <div className="empty-state">
+              <div className="empty-badge">✉</div>
               <h3>No emails in {folder}</h3>
               <p>
                 {folder === "inbox"
-                  ? "Incoming domain emails will appear here."
+                  ? "Incoming emails to manascharchi.com will appear here."
                   : folder === "outbox"
-                  ? "Emails you send appear here."
+                  ? "Emails you send from mymail appear here."
                   : "Deleted messages stay in Trash until permanently removed."}
               </p>
             </div>
@@ -786,6 +807,7 @@ export default function App() {
               const isChecked = checkedIds.includes(email.id);
               const peerLabel =
                 email.direction === "outbound" ? `To: ${email.to_addr}` : email.from_addr;
+              const avatarColors = getAvatarColors(peerLabel);
 
               return (
                 <div
@@ -819,7 +841,12 @@ export default function App() {
                       />
                     ) : (
                       <>
-                        <div className="avatar-circle">{getInitial(peerLabel)}</div>
+                        <div
+                          className="avatar-circle"
+                          style={{ background: avatarColors.bg, color: avatarColors.fg }}
+                        >
+                          {getInitial(peerLabel)}
+                        </div>
                         <input
                           className="row-checkbox desktop-check-only"
                           type="checkbox"
@@ -883,8 +910,9 @@ export default function App() {
       <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
         {!selectedEmail ? (
           <div className="empty-state">
-            <h3>{loadingDetail ? "Loading email..." : "Select an email to read"}</h3>
-            <p>Your domain mailbox stores incoming and outgoing emails in SQLite.</p>
+            <div className="empty-badge">✉</div>
+            <h3>{loadingDetail ? "Loading email..." : "Welcome to mymail"}</h3>
+            <p>Select any email on the left to read, reply, or forward.</p>
           </div>
         ) : (
           <>
@@ -899,7 +927,10 @@ export default function App() {
                 >
                   ← Back
                 </button>
-                <button className="btn-secondary" onClick={() => openCompose("reply", selectedEmail)}>
+                <button
+                  className="btn-secondary btn-accent"
+                  onClick={() => openCompose("reply", selectedEmail)}
+                >
                   Reply
                 </button>
                 <button
@@ -963,30 +994,43 @@ export default function App() {
 
             <div className="reader-header">
               <h1 className="reader-subject">{selectedEmail.subject}</h1>
-              <div className="reader-meta">
-                <div>
-                  <strong>From:</strong> {selectedEmail.from_addr}
-                </div>
-                <div>
-                  <strong>To:</strong> {selectedEmail.to_addr}
-                </div>
-                {selectedEmail.cc_addr && (
+              <div className="reader-meta-row">
+                {(() => {
+                  const senderColors = getAvatarColors(selectedEmail.from_addr);
+                  return (
+                    <div
+                      className="avatar-circle"
+                      style={{ background: senderColors.bg, color: senderColors.fg }}
+                    >
+                      {getInitial(selectedEmail.from_addr)}
+                    </div>
+                  );
+                })()}
+                <div className="reader-meta">
                   <div>
-                    <strong>Cc:</strong> {selectedEmail.cc_addr}
+                    <strong>From:</strong> {selectedEmail.from_addr}
                   </div>
-                )}
-                <div>
-                  <strong>Date:</strong> {formatFullDate(selectedEmail.created_at)}{" "}
-                  {selectedEmail.delivery_status === "dry_run" && (
-                    <span className="mini-tag dry" style={{ marginLeft: 8 }}>
-                      Dry-Run
-                    </span>
+                  <div>
+                    <strong>To:</strong> {selectedEmail.to_addr}
+                  </div>
+                  {selectedEmail.cc_addr && (
+                    <div>
+                      <strong>Cc:</strong> {selectedEmail.cc_addr}
+                    </div>
                   )}
-                  {selectedEmail.delivery_status === "sent" && (
-                    <span className="mini-tag sent" style={{ marginLeft: 8 }}>
-                      Sent
-                    </span>
-                  )}
+                  <div>
+                    <strong>Date:</strong> {formatFullDate(selectedEmail.created_at)}{" "}
+                    {selectedEmail.delivery_status === "dry_run" && (
+                      <span className="mini-tag dry" style={{ marginLeft: 8 }}>
+                        Dry-Run
+                      </span>
+                    )}
+                    {selectedEmail.delivery_status === "sent" && (
+                      <span className="mini-tag sent" style={{ marginLeft: 8 }}>
+                        Sent
+                      </span>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -1014,18 +1058,20 @@ export default function App() {
             )}
 
             <div className="reader-body-wrap">
-              {viewMode === "html" && selectedEmail.body_html ? (
-                <iframe
-                  className="html-frame"
-                  title="Email Content"
-                  sandbox="allow-popups allow-popups-to-escape-sandbox"
-                  srcDoc={wrapEmailHtml(selectedEmail.body_html)}
-                />
-              ) : (
-                <pre className="plain-body">
-                  {selectedEmail.body_text || "(No plain-text content)"}
-                </pre>
-              )}
+              <div className="reader-card">
+                {viewMode === "html" && selectedEmail.body_html ? (
+                  <iframe
+                    className="html-frame"
+                    title="Email Content"
+                    sandbox="allow-popups allow-popups-to-escape-sandbox"
+                    srcDoc={wrapEmailHtml(selectedEmail.body_html)}
+                  />
+                ) : (
+                  <pre className="plain-body">
+                    {selectedEmail.body_text || "(No plain-text content)"}
+                  </pre>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -1040,7 +1086,7 @@ export default function App() {
             onSubmit={handleSend}
           >
             <div className="modal-header">
-              <h2>Compose Email</h2>
+              <h2>New Message · mymail</h2>
               <button
                 type="button"
                 className="btn-ghost"
@@ -1167,79 +1213,19 @@ export default function App() {
         </div>
       )}
 
-      {/* DNS & Routing Setup Modal */}
-      {setupOpen && (
-        <div className="modal-backdrop" onClick={() => setSetupOpen(false)}>
-          <div className="modal-card" style={{ maxWidth: 760 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h2>Domain Routing &amp; DNS Setup ({setupInfo?.domain})</h2>
-              <button className="btn-ghost" onClick={() => setSetupOpen(false)}>
-                ✕
-              </button>
-            </div>
-
-            <div className="modal-body">
-              <div className="notice info">
-                <div>
-                  <strong>Cloudflare Email Routing + Email Worker Webhook:</strong>
-                </div>
-                <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                  <span className="code-inline">{setupInfo?.cloudflare_webhook_url}</span>
-                  <button
-                    type="button"
-                    className="btn-secondary"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(setupInfo?.cloudflare_webhook_url || "");
-                      showToast("Copied Cloudflare webhook URL");
-                    }}
-                  >
-                    Copy
-                  </button>
-                </div>
-              </div>
-
-              <div className="notice warning">
-                <strong>Note on MX records:</strong> Use <em>either</em> Cloudflare Email Routing MX
-                records <em>or</em> Mailgun MX records—never mix both on the same root domain.
-              </div>
-
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Cloudflare Secret:{" "}
-                <strong>
-                  {setupInfo?.cloudflare_webhook_configured ? "Configured" : "Missing"}
-                </strong>{" "}
-                · Resend:{" "}
-                <strong>{setupInfo?.resend_configured ? "Configured" : "Missing"}</strong> · SMTP:{" "}
-                <strong>{setupInfo?.smtp_configured ? "Configured" : "Missing"}</strong> · Mailgun:{" "}
-                <strong>{setupInfo?.mailgun_configured ? "Configured" : "Missing"}</strong>
-              </div>
-            </div>
-
-            <div className="modal-footer">
-              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Configure keys in <span className="code-inline">.env</span>
-              </span>
-              <button className="btn-secondary" onClick={() => setSetupOpen(false)}>
-                Close
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Download / Install PWA Instructions Modal */}
       {installHelpOpen && (
         <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
           <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Download Mailbox App (PWA)</h2>
+              <h2>Download mymail App (PWA)</h2>
               <button className="btn-ghost" onClick={() => setInstallHelpOpen(false)}>
                 ✕
               </button>
             </div>
             <div className="modal-body">
               <div className="notice info">
-                Install this mailbox as a standalone app on your phone or computer:
+                Install <strong>mymail</strong> as a standalone app on your phone or computer:
               </div>
               <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
                 <p style={{ margin: "0 0 8px" }}>
@@ -1253,7 +1239,7 @@ export default function App() {
                 <p style={{ margin: 0 }}>
                   <strong>Desktop (Chrome / Edge):</strong> Click the{" "}
                   <span className="code-inline">Install</span> icon in the address bar, or open menu{" "}
-                  <strong>⋮ → Install Mailbox</strong>.
+                  <strong>⋮ → Install mymail</strong>.
                 </p>
               </div>
             </div>

@@ -236,7 +236,7 @@ def test_setup_simulate_and_frontend_bundle(tmp_path: Path, monkeypatch):
 
     root_resp = client.get("/")
     assert root_resp.status_code == 200
-    assert "Domain Mailbox" in root_resp.text
+    assert "mymail" in root_resp.text
 
     health_resp = client.get("/api/health")
     assert health_resp.status_code == 200
@@ -373,7 +373,7 @@ def test_pwa_manifest_service_worker_and_icons(tmp_path: Path, monkeypatch):
     assert "application/manifest+json" in manifest_resp.headers["content-type"]
     manifest = manifest_resp.json()
     assert manifest["display"] == "standalone"
-    assert manifest["short_name"] == "Mailbox"
+    assert manifest["short_name"] == "mymail"
     assert len(manifest["icons"]) >= 2
 
     sw_resp = client.get("/sw.js")

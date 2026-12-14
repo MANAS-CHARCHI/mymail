@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, getStoredToken, setStoredToken } from "./api.js";
 import {
   ArrowLeftIcon,
@@ -20,15 +20,15 @@ import {
   TrashIcon,
 } from "./icons.jsx";
 
-// Muted, editorial avatar palette
+// Warm editorial avatar palette paired with YC orange
 const AVATAR_PALETTE = [
-  { bg: "#e2e8f0", fg: "#334155" }, // slate
-  { bg: "#dbeafe", fg: "#1e40af" }, // cobalt
+  { bg: "#fff3eb", fg: "#c2410c" }, // yc orange
+  { bg: "#f4f4f5", fg: "#3f3f46" }, // zinc
+  { bg: "#fef3c7", fg: "#92400e" }, // amber
   { bg: "#dcfce7", fg: "#166534" }, // sage
-  { bg: "#fef3c7", fg: "#92400e" }, // ochre
-  { bg: "#e0e7ff", fg: "#3730a3" }, // indigo
-  { bg: "#f1f5f9", fg: "#475569" }, // stone
+  { bg: "#e0f2fe", fg: "#0369a1" }, // sky
   { bg: "#fce7f3", fg: "#9d174d" }, // rose
+  { bg: "#ede9fe", fg: "#5b21b6" }, // violet
   { bg: "#ccfbf1", fg: "#115e59" }, // teal
 ];
 
@@ -94,18 +94,20 @@ function wrapEmailHtml(rawHtml) {
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style>
-  body {
+  html, body {
     margin: 0;
     padding: 0;
+    max-width: 100%;
+    overflow-x: auto;
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.65;
-    color: #0f172a;
+    color: #18181b;
     word-break: break-word;
   }
-  img { max-width: 100%; height: auto; }
+  img, video, table { max-width: 100% !important; height: auto !important; }
   pre { white-space: pre-wrap; }
-  a { color: #2563eb; }
+  a { color: #ff6600; }
 </style>
 </head>
 <body>${rawHtml}</body>
@@ -152,6 +154,7 @@ export default function App() {
   const [sending, setSending] = useState(false);
 
   const [toast, setToast] = useState(null);
+  const searchInputRef = useRef(null);
 
   const [isPwaInstalled, setIsPwaInstalled] = useState(() => {
     if (typeof window === "undefined") return false;
@@ -225,7 +228,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3200);
+    const timer = setTimeout(() => setToast(null), 3000);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -307,6 +310,109 @@ export default function App() {
     },
     [folder, debouncedQuery, filterMode, showToast]
   );
+
+  const openCompose = useCallback(
+    (mode = "new", refEmail = null) => {
+      const defaultFrom = setupInfo?.default_from || `m@${health?.domain || "manascharchi.com"}`;
+      if (mode === "new" || !refEmail) {
+        setComposeData({
+          from_email: defaultFrom,
+          to: "",
+          cc: "",
+          bcc: "",
+          subject: "",
+          text: "",
+          in_reply_to: "",
+          references: "",
+        });
+        setShowCcBcc(false);
+      } else if (mode === "reply" || mode === "reply_all") {
+        const subj = refEmail.subject.startsWith("Re:") ? refEmail.subject : `Re: ${refEmail.subject}`;
+        const quoted = `\n\n--- On ${formatFullDate(refEmail.created_at)}, ${refEmail.from_addr} wrote:\n${refEmail.body_text || "(HTML content)"}`;
+        const ccList = mode === "reply_all" ? refEmail.cc_addr : "";
+        setComposeData({
+          from_email: defaultFrom,
+          to: refEmail.direction === "inbound" ? refEmail.from_addr : refEmail.to_addr,
+          cc: ccList,
+          bcc: "",
+          subject: subj,
+          text: quoted,
+          in_reply_to: refEmail.message_id || "",
+          references: [refEmail.references_header, refEmail.message_id].filter(Boolean).join(" "),
+        });
+        setShowCcBcc(Boolean(ccList));
+      } else if (mode === "forward") {
+        const subj = refEmail.subject.startsWith("Fwd:") ? refEmail.subject : `Fwd: ${refEmail.subject}`;
+        const fwdBody = `\n\n---------- Forwarded message ---------\nFrom: ${refEmail.from_addr}\nDate: ${formatFullDate(refEmail.created_at)}\nSubject: ${refEmail.subject}\nTo: ${refEmail.to_addr}\n\n${refEmail.body_text || "(HTML content)"}`;
+        setComposeData({
+          from_email: defaultFrom,
+          to: "",
+          cc: "",
+          bcc: "",
+          subject: subj,
+          text: fwdBody,
+          in_reply_to: "",
+          references: "",
+        });
+        setShowCcBcc(false);
+      }
+      setComposeFiles([]);
+      setMobileDrawerOpen(false);
+      setComposeOpen(true);
+    },
+    [setupInfo, health]
+  );
+
+  // Desktop keyboard shortcuts (c: compose, /: search, r: reply, j/k: next/prev, Esc: close)
+  useEffect(() => {
+    if (authNeeded) return;
+    const onKeyDown = (e) => {
+      const tag = e.target?.tagName;
+      const inInput = tag === "INPUT" || tag === "TEXTAREA" || e.target?.isContentEditable;
+      if (e.key === "Escape") {
+        if (composeOpen) setComposeOpen(false);
+        else if (installHelpOpen) setInstallHelpOpen(false);
+        else if (mobileDrawerOpen) setMobileDrawerOpen(false);
+        else if (selectedId) {
+          setSelectedId(null);
+          setSelectedEmail(null);
+        }
+        return;
+      }
+      if (inInput || e.metaKey || e.ctrlKey || e.altKey) return;
+
+      if (e.key === "/") {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === "c") {
+        e.preventDefault();
+        openCompose("new");
+      } else if (e.key === "r" && selectedEmail) {
+        e.preventDefault();
+        openCompose("reply", selectedEmail);
+      } else if ((e.key === "j" || e.key === "k") && emails.length > 0) {
+        e.preventDefault();
+        const idx = emails.findIndex((m) => m.id === selectedId);
+        const nextIdx =
+          e.key === "j"
+            ? Math.min(emails.length - 1, idx + 1)
+            : Math.max(0, idx <= 0 ? 0 : idx - 1);
+        openEmail(emails[nextIdx].id);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    authNeeded,
+    composeOpen,
+    installHelpOpen,
+    mobileDrawerOpen,
+    selectedId,
+    selectedEmail,
+    emails,
+    openCompose,
+    openEmail,
+  ]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
@@ -398,53 +504,21 @@ export default function App() {
     }
   };
 
-  const openCompose = (mode = "new", refEmail = null) => {
-    const defaultFrom = setupInfo?.default_from || `m@${health?.domain || "manascharchi.com"}`;
-    if (mode === "new" || !refEmail) {
-      setComposeData({
-        from_email: defaultFrom,
-        to: "",
-        cc: "",
-        bcc: "",
-        subject: "",
-        text: "",
-        in_reply_to: "",
-        references: "",
-      });
-      setShowCcBcc(false);
-    } else if (mode === "reply" || mode === "reply_all") {
-      const subj = refEmail.subject.startsWith("Re:") ? refEmail.subject : `Re: ${refEmail.subject}`;
-      const quoted = `\n\n--- On ${formatFullDate(refEmail.created_at)}, ${refEmail.from_addr} wrote:\n${refEmail.body_text || "(HTML content)"}`;
-      const ccList = mode === "reply_all" ? refEmail.cc_addr : "";
-      setComposeData({
-        from_email: defaultFrom,
-        to: refEmail.direction === "inbound" ? refEmail.from_addr : refEmail.to_addr,
-        cc: ccList,
-        bcc: "",
-        subject: subj,
-        text: quoted,
-        in_reply_to: refEmail.message_id || "",
-        references: [refEmail.references_header, refEmail.message_id].filter(Boolean).join(" "),
-      });
-      setShowCcBcc(Boolean(ccList));
-    } else if (mode === "forward") {
-      const subj = refEmail.subject.startsWith("Fwd:") ? refEmail.subject : `Fwd: ${refEmail.subject}`;
-      const fwdBody = `\n\n---------- Forwarded message ---------\nFrom: ${refEmail.from_addr}\nDate: ${formatFullDate(refEmail.created_at)}\nSubject: ${refEmail.subject}\nTo: ${refEmail.to_addr}\n\n${refEmail.body_text || "(HTML content)"}`;
-      setComposeData({
-        from_email: defaultFrom,
-        to: "",
-        cc: "",
-        bcc: "",
-        subject: subj,
-        text: fwdBody,
-        in_reply_to: "",
-        references: "",
-      });
-      setShowCcBcc(false);
+  const handleEmptyTrash = async () => {
+    if (folder !== "trash" || emails.length === 0) return;
+    try {
+      await api.bulkEmails(
+        emails.map((m) => m.id),
+        "delete_forever"
+      );
+      setSelectedId(null);
+      setSelectedEmail(null);
+      setCheckedIds([]);
+      await loadEmails();
+      showToast("Trash emptied");
+    } catch (err) {
+      showToast(err.message, true);
     }
-    setComposeFiles([]);
-    setMobileDrawerOpen(false);
-    setComposeOpen(true);
   };
 
   const handleSend = async (e) => {
@@ -500,6 +574,11 @@ export default function App() {
     }
   };
 
+  const copyAddress = (addr) => {
+    navigator.clipboard?.writeText(addr);
+    showToast(`Copied ${addr}`);
+  };
+
   const allChecked = useMemo(
     () => emails.length > 0 && checkedIds.length === emails.length,
     [emails, checkedIds]
@@ -512,15 +591,6 @@ export default function App() {
       setCheckedIds(emails.map((m) => m.id));
     }
   };
-
-  const activeFolderCount =
-    folder === "inbox"
-      ? counts.inbox_unread > 0
-        ? `${counts.inbox_unread} unread`
-        : `${counts.inbox}`
-      : folder === "outbox"
-      ? `${counts.outbox}`
-      : `${counts.trash}`;
 
   const renderSidebarContent = () => (
     <>
@@ -574,7 +644,7 @@ export default function App() {
       </nav>
 
       <nav className="nav-section">
-        <div className="nav-label">View</div>
+        <div className="nav-label">Filter</div>
         {[
           ["all", "All messages"],
           ["unread", "Unread"],
@@ -618,6 +688,11 @@ export default function App() {
             <span>Lock</span>
           </button>
         )}
+        <div className="kbd-hint desktop-only">
+          Shortcuts: <span className="code-inline">/</span> search ·{" "}
+          <span className="code-inline">c</span> compose · <span className="code-inline">j/k</span>{" "}
+          move
+        </div>
       </div>
     </>
   );
@@ -681,18 +756,21 @@ export default function App() {
           >
             <MenuIcon size={18} />
           </button>
-          <span className="mobile-folder-title">{folder}</span>
-          <span className="mobile-folder-count">{activeFolderCount}</span>
+          <div className="mobile-brand-wrap">
+            <img className="mobile-brand-logo" src="/icons/icon.svg" alt="" />
+            <span className="mobile-brand-title">mymail</span>
+          </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {!isPwaInstalled && (
-            <button className="btn-install-solid" onClick={handleInstallApp}>
+            <button className="btn-secondary btn-accent-soft" onClick={handleInstallApp}>
               <DownloadIcon size={13} />
               <span>Download</span>
             </button>
           )}
-          <button className="btn-secondary btn-icon" onClick={loadEmails} title="Refresh">
-            <RefreshIcon size={15} />
+          <button className="mobile-compose-btn" onClick={() => openCompose("new")}>
+            <EditIcon size={14} />
+            <span>New</span>
           </button>
         </div>
       </header>
@@ -713,7 +791,9 @@ export default function App() {
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
         {!isPwaInstalled && !installDismissed && (
           <div className="pwa-banner">
-            <span>Install <strong>mymail</strong> as an app on this device.</span>
+            <span>
+              Install <strong>mymail</strong> as an app on this device.
+            </span>
             <div className="pwa-banner-actions">
               <button className="btn-install-solid" onClick={handleInstallApp}>
                 Download
@@ -730,6 +810,7 @@ export default function App() {
             <div className="search-input-wrap">
               <SearchIcon size={14} className="search-icon" />
               <input
+                ref={searchInputRef}
                 className="search-input"
                 type="search"
                 placeholder={`Search ${folder}...`}
@@ -738,29 +819,56 @@ export default function App() {
               />
             </div>
             <button
-              className="btn-secondary mobile-select-btn"
-              onClick={() => {
-                setMobileSelectMode((v) => {
-                  if (v) setCheckedIds([]);
-                  return !v;
-                });
-              }}
-            >
-              {mobileSelectMode ? "Done" : "Select"}
-            </button>
-            <button
-              className="btn-secondary btn-icon desktop-check-only"
+              className={`btn-secondary btn-icon ${loadingList ? "spin" : ""}`}
               onClick={loadEmails}
               title="Refresh"
+              aria-label="Refresh"
             >
               <RefreshIcon size={15} />
             </button>
           </div>
 
+          <div className="filter-chips">
+            <div className="chip-group">
+              {[
+                ["all", "All"],
+                ["unread", "Unread"],
+                ["starred", "Starred"],
+              ].map(([key, label]) => (
+                <button
+                  key={key}
+                  className={`filter-chip ${filterMode === key ? "active" : ""}`}
+                  onClick={() => setFilterMode(key)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+              {folder === "trash" && emails.length > 0 && (
+                <button className="btn-secondary btn-danger" onClick={handleEmptyTrash}>
+                  Empty Trash
+                </button>
+              )}
+              <button
+                className="btn-secondary mobile-select-btn"
+                onClick={() => {
+                  setMobileSelectMode((v) => {
+                    if (v) setCheckedIds([]);
+                    return !v;
+                  });
+                }}
+              >
+                {mobileSelectMode ? "Done" : "Select"}
+              </button>
+            </div>
+          </div>
+
           {(checkedIds.length > 0 || mobileSelectMode || emails.length > 0) && (
             <div className="bulk-bar">
               <label
-                className={mobileSelectMode ? "" : "desktop-check-only"}
+                className={mobileSelectMode ? "" : "desktop-only"}
                 style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
               >
                 <input
@@ -876,7 +984,7 @@ export default function App() {
                           {getInitial(peerLabel)}
                         </div>
                         <input
-                          className="row-checkbox desktop-check-only"
+                          className="row-checkbox desktop-only"
                           type="checkbox"
                           checked={isChecked}
                           onChange={(e) => {
@@ -893,6 +1001,7 @@ export default function App() {
                       className={`star-btn ${email.is_starred ? "starred" : ""}`}
                       onClick={(e) => handleToggleStar(email, e)}
                       title={email.is_starred ? "Unstar" : "Star"}
+                      aria-label={email.is_starred ? "Unstar" : "Star"}
                     >
                       <StarIcon size={14} filled={email.is_starred} />
                     </button>
@@ -916,7 +1025,7 @@ export default function App() {
                         </span>
                       )}
                       {email.delivery_status === "dry_run" && (
-                        <span className="mini-tag dry">Draft/Dry-Run</span>
+                        <span className="mini-tag dry">Dry-Run</span>
                       )}
                     </div>
                   </div>
@@ -927,13 +1036,39 @@ export default function App() {
         </div>
       </section>
 
-      {/* Mobile Floating Compose Button */}
-      {!selectedId && !composeOpen && (
-        <button className="mobile-fab" onClick={() => openCompose("new")}>
-          <EditIcon size={15} />
-          <span>Compose</span>
+      {/* Mobile Bottom Tab Navigation */}
+      <nav className={`mobile-bottom-nav ${selectedId ? "hidden-mobile" : ""}`}>
+        <button
+          className={`mobile-nav-tab ${folder === "inbox" ? "active" : ""}`}
+          onClick={() => handleFolderChange("inbox")}
+        >
+          <span className="mobile-nav-tab-icon">
+            <InboxIcon size={18} />
+            {counts.inbox_unread > 0 && (
+              <span className="mobile-nav-badge">{counts.inbox_unread}</span>
+            )}
+          </span>
+          <span>Inbox</span>
         </button>
-      )}
+        <button
+          className={`mobile-nav-tab ${folder === "outbox" ? "active" : ""}`}
+          onClick={() => handleFolderChange("outbox")}
+        >
+          <span className="mobile-nav-tab-icon">
+            <SendIcon size={18} />
+          </span>
+          <span>Outbox</span>
+        </button>
+        <button
+          className={`mobile-nav-tab ${folder === "trash" ? "active" : ""}`}
+          onClick={() => handleFolderChange("trash")}
+        >
+          <span className="mobile-nav-tab-icon">
+            <TrashIcon size={18} />
+          </span>
+          <span>Trash</span>
+        </button>
+      </nav>
 
       {/* Reading Pane */}
       <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
@@ -956,38 +1091,28 @@ export default function App() {
                     setSelectedEmail(null);
                   }}
                 >
-                  <ArrowLeftIcon size={14} />
+                  <ArrowLeftIcon size={15} />
                   <span>Back</span>
                 </button>
                 <button
-                  className="btn-secondary"
+                  className="btn-secondary btn-accent-soft desktop-only"
                   onClick={() => openCompose("reply", selectedEmail)}
                 >
                   <ReplyIcon size={14} />
                   <span>Reply</span>
                 </button>
                 <button
-                  className="btn-secondary"
+                  className="btn-secondary desktop-only"
                   onClick={() => openCompose("reply_all", selectedEmail)}
                 >
                   <span>Reply All</span>
                 </button>
                 <button
-                  className="btn-secondary"
+                  className="btn-secondary desktop-only"
                   onClick={() => openCompose("forward", selectedEmail)}
                 >
                   <ForwardIcon size={14} />
                   <span>Forward</span>
-                </button>
-                <button className="btn-secondary" onClick={() => handleToggleRead(selectedEmail)}>
-                  {selectedEmail.is_read ? "Mark Unread" : "Mark Read"}
-                </button>
-                <button
-                  className="btn-secondary btn-icon"
-                  onClick={() => handleToggleStar(selectedEmail)}
-                  title={selectedEmail.is_starred ? "Unstar" : "Star"}
-                >
-                  <StarIcon size={14} filled={selectedEmail.is_starred} />
                 </button>
               </div>
 
@@ -997,34 +1122,54 @@ export default function App() {
                     className="btn-secondary"
                     onClick={() => setViewMode((v) => (v === "html" ? "text" : "html"))}
                   >
-                    {viewMode === "html" ? "Plain Text" : "HTML"}
+                    {viewMode === "html" ? "Text" : "HTML"}
                   </button>
                 )}
+
+                <button
+                  className="btn-secondary"
+                  onClick={() => handleToggleRead(selectedEmail)}
+                  title={selectedEmail.is_read ? "Mark unread" : "Mark read"}
+                >
+                  {selectedEmail.is_read ? "Unread" : "Read"}
+                </button>
+
+                <button
+                  className="btn-secondary btn-icon"
+                  onClick={() => handleToggleStar(selectedEmail)}
+                  title={selectedEmail.is_starred ? "Unstar" : "Star"}
+                  aria-label={selectedEmail.is_starred ? "Unstar" : "Star"}
+                >
+                  <StarIcon size={14} filled={selectedEmail.is_starred} />
+                </button>
 
                 {selectedEmail.folder === "trash" ? (
                   <>
                     <button
-                      className="btn-secondary"
+                      className="btn-secondary btn-icon"
                       onClick={() => handleMoveOrDelete(selectedEmail, "restore")}
+                      title="Restore"
+                      aria-label="Restore"
                     >
                       <RotateCcwIcon size={14} />
-                      <span>Restore</span>
                     </button>
                     <button
-                      className="btn-secondary btn-danger"
+                      className="btn-secondary btn-danger btn-icon"
                       onClick={() => handleMoveOrDelete(selectedEmail, "delete_forever")}
+                      title="Delete permanently"
+                      aria-label="Delete permanently"
                     >
                       <TrashIcon size={14} />
-                      <span>Delete</span>
                     </button>
                   </>
                 ) : (
                   <button
-                    className="btn-secondary btn-danger"
+                    className="btn-secondary btn-danger btn-icon"
                     onClick={() => handleMoveOrDelete(selectedEmail, "trash")}
+                    title="Move to Trash"
+                    aria-label="Move to Trash"
                   >
                     <TrashIcon size={14} />
-                    <span>Trash</span>
                   </button>
                 )}
               </div>
@@ -1046,7 +1191,15 @@ export default function App() {
                 })()}
                 <div className="reader-meta">
                   <div>
-                    <strong>From:</strong> {selectedEmail.from_addr}
+                    <strong>From:</strong>{" "}
+                    <button
+                      type="button"
+                      className="copy-addr-btn"
+                      onClick={() => copyAddress(selectedEmail.from_addr)}
+                      title="Click to copy address"
+                    >
+                      {selectedEmail.from_addr}
+                    </button>
                   </div>
                   <div>
                     <strong>To:</strong> {selectedEmail.to_addr}
@@ -1111,6 +1264,30 @@ export default function App() {
                 )}
               </div>
             </div>
+
+            {/* Sticky Mobile Reply Bar */}
+            <div className="mobile-reply-bar">
+              <button
+                className="btn-secondary mobile-reply-primary"
+                onClick={() => openCompose("reply", selectedEmail)}
+              >
+                <ReplyIcon size={14} />
+                <span>Reply</span>
+              </button>
+              <button
+                className="btn-secondary"
+                onClick={() => openCompose("reply_all", selectedEmail)}
+              >
+                <span>Reply All</span>
+              </button>
+              <button
+                className="btn-secondary"
+                onClick={() => openCompose("forward", selectedEmail)}
+              >
+                <ForwardIcon size={14} />
+                <span>Forward</span>
+              </button>
+            </div>
           </>
         )}
       </main>
@@ -1124,14 +1301,19 @@ export default function App() {
             onSubmit={handleSend}
           >
             <div className="modal-header">
-              <h2>New Message</h2>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => setComposeOpen(false)}
-                aria-label="Close"
-              >
-                <CloseIcon size={16} />
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setComposeOpen(false)}
+                  aria-label="Close"
+                >
+                  <CloseIcon size={16} />
+                </button>
+                <h2>New Message</h2>
+              </div>
+              <button type="submit" className="modal-top-send" disabled={sending}>
+                {sending ? "Sending..." : "Send"}
               </button>
             </div>
 
@@ -1178,7 +1360,7 @@ export default function App() {
               </div>
 
               {showCcBcc && (
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                <div className="cc-grid">
                   <div className="field">
                     <label>Cc</label>
                     <input
@@ -1236,7 +1418,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="modal-footer">
+            <div className="modal-footer desktop-only">
               <button
                 type="button"
                 className="btn-secondary"

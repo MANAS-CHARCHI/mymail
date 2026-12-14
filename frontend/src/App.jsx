@@ -20,16 +20,16 @@ import {
   TrashIcon,
 } from "./icons.jsx";
 
-// Warm editorial avatar palette paired with YC orange
+// Warm YC-aligned editorial avatar palette
 const AVATAR_PALETTE = [
-  { bg: "#fff3eb", fg: "#c2410c" }, // yc orange
-  { bg: "#f4f4f5", fg: "#3f3f46" }, // zinc
-  { bg: "#fef3c7", fg: "#92400e" }, // amber
-  { bg: "#dcfce7", fg: "#166534" }, // sage
-  { bg: "#e0f2fe", fg: "#0369a1" }, // sky
-  { bg: "#fce7f3", fg: "#9d174d" }, // rose
-  { bg: "#ede9fe", fg: "#5b21b6" }, // violet
-  { bg: "#ccfbf1", fg: "#115e59" }, // teal
+  { bg: "#ffedd5", fg: "#c2410c" }, // yc orange
+  { bg: "#fef3c7", fg: "#92400e" }, // warm amber
+  { bg: "#f5f5f4", fg: "#44403c" }, // warm stone
+  { bg: "#fee2e2", fg: "#b91c1c" }, // terracotta red
+  { bg: "#ecfccb", fg: "#3f6212" }, // olive sage
+  { bg: "#fef9c3", fg: "#854d0e" }, // ochre
+  { bg: "#fff3eb", fg: "#ea580c" }, // tangerine
+  { bg: "#e7e5e4", fg: "#292524" }, // espresso
 ];
 
 function formatDate(iso) {

@@ -1,4 +1,4 @@
-const CACHE_NAME = "mailbox-shell-v2";
+const CACHE_NAME = "mymail-shell-v3";
 const SHELL_URLS = [
   "/",
   "/manifest.webmanifest",

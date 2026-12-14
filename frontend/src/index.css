@@ -136,6 +136,7 @@ button {
   background: var(--sidebar-bg);
   color: var(--sidebar-text);
   border-right: 1px solid var(--sidebar-border);
+  border-top: 3px solid var(--accent);
   padding: 16px 12px;
   gap: 16px;
   overflow-y: auto;
@@ -232,9 +233,10 @@ button {
 }
 
 .nav-item.active {
-  background: rgba(255, 102, 0, 0.16);
+  background: rgba(255, 102, 0, 0.18);
   color: #ffffff;
   font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--accent);
 }
 
 .nav-item-left {
@@ -373,17 +375,17 @@ button {
   justify-content: center;
   gap: 6px;
   padding: 7px 11px;
-  border: 1px solid rgba(255, 102, 0, 0.45);
+  border: 1px solid var(--accent);
   border-radius: 7px;
-  background: rgba(255, 102, 0, 0.14);
-  color: #fdba74;
+  background: rgba(255, 102, 0, 0.2);
+  color: #ffffff;
   font-size: 12.5px;
   font-weight: 600;
   white-space: nowrap;
 }
 
 .btn-install:hover {
-  background: rgba(255, 102, 0, 0.24);
+  background: var(--accent);
   color: #ffffff;
 }
 
@@ -413,7 +415,7 @@ button {
   border-right: 1px solid var(--border);
   min-width: 0;
   height: 100%;
-  background: var(--surface);
+  background: var(--bg);
   overflow: hidden;
 }
 
@@ -439,7 +441,7 @@ button {
 .list-header {
   padding: 12px 14px 10px;
   border-bottom: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-muted);
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -563,6 +565,10 @@ button {
   border-left-color: var(--accent);
 }
 
+.email-row.unread {
+  background: #fffaf5;
+}
+
 .email-row.unread .email-sender,
 .email-row.unread .email-subject {
   font-weight: 700;
@@ -655,7 +661,7 @@ button {
 }
 
 .email-row.unread .email-time {
-  color: #c2410c;
+  color: var(--accent);
   font-weight: 600;
 }
 
@@ -903,6 +909,7 @@ button {
   max-height: 90dvh;
   background: var(--surface);
   border: 1px solid var(--border);
+  border-top: 3px solid var(--accent);
   border-radius: 12px;
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -1078,8 +1085,9 @@ button {
     justify-content: space-between;
     gap: 8px;
     padding: max(10px, env(safe-area-inset-top)) 12px 10px;
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--accent);
+    border-bottom: 1px solid var(--accent-hover);
+    color: #ffffff;
   }
   .mobile-topbar.hidden-mobile {
     display: none;
@@ -1093,10 +1101,10 @@ button {
   .mobile-menu-btn {
     width: 34px;
     height: 34px;
-    border: 1px solid var(--border);
+    border: 1px solid rgba(255, 255, 255, 0.35);
     border-radius: 8px;
-    background: var(--surface-muted);
-    color: var(--text);
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1111,15 +1119,21 @@ button {
   .mobile-brand-logo {
     width: 24px;
     height: 24px;
-    border-radius: 6px;
+    border-radius: 5px;
+    border: 1.5px solid #ffffff;
     flex-shrink: 0;
   }
   .mobile-brand-title {
-    font-size: 16px;
+    font-size: 16.5px;
     font-weight: 700;
     letter-spacing: -0.02em;
-    color: var(--text);
+    color: #ffffff;
     white-space: nowrap;
+  }
+  .mobile-topbar .btn-accent-soft {
+    background: rgba(255, 255, 255, 0.16);
+    border: 1px solid rgba(255, 255, 255, 0.4);
+    color: #ffffff;
   }
   .mobile-compose-btn {
     display: inline-flex;
@@ -1128,10 +1142,10 @@ button {
     padding: 7px 12px;
     border: none;
     border-radius: 8px;
-    background: var(--accent);
-    color: #ffffff;
+    background: #ffffff;
+    color: var(--accent);
     font-size: 13px;
-    font-weight: 600;
+    font-weight: 700;
   }
   .mobile-select-btn {
     display: inline-flex;
@@ -1170,7 +1184,8 @@ button {
     gap: 3px;
     padding: 9px 4px;
     border: none;
-    background: transparent;
+    border-top: 2px solid transparent;
+    background: var(--surface-muted);
     color: var(--text-muted);
     font-size: 11px;
     font-weight: 600;
@@ -1178,6 +1193,8 @@ button {
   }
   .mobile-nav-tab.active {
     color: var(--accent);
+    background: var(--accent-soft);
+    border-top-color: var(--accent);
   }
   .mobile-nav-tab-icon {
     position: relative;
@@ -1287,6 +1304,7 @@ button {
     width: min(80vw, 280px);
     height: 100%;
     background: var(--sidebar-bg);
+    border-top: 3px solid var(--accent);
     color: var(--sidebar-text);
     padding: max(18px, env(safe-area-inset-top)) 14px max(18px, env(safe-area-inset-bottom));
     display: flex;

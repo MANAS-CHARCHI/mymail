@@ -851,14 +851,21 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=404, detail="Not found")
             candidate = (frontend_dist / full_path).resolve()
             if full_path and candidate.is_file() and str(candidate).startswith(str(frontend_dist.resolve())):
-                headers = {"Cache-Control": "no-cache"} if candidate.name == "sw.js" else None
+                headers = (
+                    {"Cache-Control": "no-cache"}
+                    if candidate.name in {"sw.js", "index.html", "manifest.webmanifest"}
+                    else None
+                )
                 media_type = (
                     "application/manifest+json"
                     if candidate.suffix == ".webmanifest"
                     else None
                 )
                 return FileResponse(candidate, media_type=media_type, headers=headers)
-            return FileResponse(frontend_dist / "index.html")
+            return FileResponse(
+                frontend_dist / "index.html",
+                headers={"Cache-Control": "no-cache"},
+            )
 
     return app
 

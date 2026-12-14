@@ -366,6 +366,7 @@ def test_pwa_manifest_service_worker_and_icons(tmp_path: Path, monkeypatch):
     html_resp = client.get("/")
     assert html_resp.status_code == 200
     assert 'rel="manifest"' in html_resp.text
+    assert html_resp.headers.get("cache-control") == "no-cache"
 
     manifest_resp = client.get("/manifest.webmanifest")
     assert manifest_resp.status_code == 200

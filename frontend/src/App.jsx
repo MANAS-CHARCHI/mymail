@@ -29,6 +29,11 @@ function formatBytes(bytes) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function getInitial(label) {
+  const clean = String(label || "").replace(/^To:\s*/i, "").replace(/["'<]/g, "").trim();
+  return (clean[0] || "?").toUpperCase();
+}
+
 function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -47,6 +52,7 @@ function wrapEmailHtml(rawHtml) {
 <html>
 <head>
 <meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <style>
   body {
     margin: 0;
@@ -54,7 +60,7 @@ function wrapEmailHtml(rawHtml) {
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
     font-size: 14px;
     line-height: 1.6;
-    color: #111827;
+    color: #0f172a;
     word-break: break-word;
   }
   img { max-width: 100%; height: auto; }
@@ -86,6 +92,8 @@ export default function App() {
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [viewMode, setViewMode] = useState("html");
   const [checkedIds, setCheckedIds] = useState([]);
+  const [mobileSelectMode, setMobileSelectMode] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   const [composeOpen, setComposeOpen] = useState(false);
   const [composeData, setComposeData] = useState({
@@ -177,7 +185,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 3500);
+    const timer = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -249,7 +257,6 @@ export default function App() {
         setEmails((prev) =>
           prev.map((item) => (item.id === id ? { ...item, is_read: true } : item))
         );
-        // Refresh unread badge cleanly
         const summary = await api.listEmails({ folder, q: debouncedQuery, filterMode });
         setCounts(summary.counts);
       } catch (err) {
@@ -279,6 +286,8 @@ export default function App() {
     setSelectedId(null);
     setSelectedEmail(null);
     setCheckedIds([]);
+    setMobileSelectMode(false);
+    setMobileDrawerOpen(false);
   };
 
   const handleToggleStar = async (email, e) => {
@@ -332,11 +341,16 @@ export default function App() {
     if (checkedIds.length === 0) return;
     try {
       await api.bulkEmails(checkedIds, action);
-      if (selectedId && checkedIds.includes(selectedId) && ["trash", "restore", "delete_forever"].includes(action)) {
+      if (
+        selectedId &&
+        checkedIds.includes(selectedId) &&
+        ["trash", "restore", "delete_forever"].includes(action)
+      ) {
         setSelectedId(null);
         setSelectedEmail(null);
       }
       setCheckedIds([]);
+      setMobileSelectMode(false);
       await loadEmails();
       showToast("Updated selected emails");
     } catch (err) {
@@ -389,6 +403,7 @@ export default function App() {
       setShowCcBcc(false);
     }
     setComposeFiles([]);
+    setMobileDrawerOpen(false);
     setComposeOpen(true);
   };
 
@@ -411,9 +426,7 @@ export default function App() {
       setComposeOpen(false);
       setComposeFiles([]);
       showToast(
-        sent.delivery_status === "dry_run"
-          ? "Saved to Outbox (Dry-Run mode)"
-          : "Email sent via Mailgun"
+        sent.delivery_status === "dry_run" ? "Saved to Outbox (Dry-Run mode)" : "Email sent"
       );
       if (folder === "outbox") {
         await loadEmails();
@@ -436,10 +449,11 @@ export default function App() {
         to_addr: setupInfo?.default_from || "m@manascharchi.com",
         subject: `Test message (${new Date().toLocaleTimeString()})`,
         body_text:
-          "Hi Manas!\n\nThis simulated email shows how incoming Mailgun webhook messages appear in your Inbox.\n\nCheers,\nTest Sender",
+          "Hi Manas!\n\nThis simulated email shows how incoming domain emails appear in your Inbox.\n\nCheers,\nTest Sender",
       });
-      showToast("Simulated inbound email added to Inbox");
+      showToast("Simulated email added to Inbox");
       setFolder("inbox");
+      setMobileDrawerOpen(false);
       await loadEmails();
       setSelectedId(created.id);
       setSelectedEmail(created);
@@ -460,6 +474,111 @@ export default function App() {
       setCheckedIds(emails.map((m) => m.id));
     }
   };
+
+  const activeFolderCount =
+    folder === "inbox"
+      ? counts.inbox_unread > 0
+        ? `${counts.inbox_unread} unread`
+        : `${counts.inbox}`
+      : folder === "outbox"
+      ? `${counts.outbox}`
+      : `${counts.trash}`;
+
+  const renderSidebarContent = () => (
+    <>
+      <div className="brand-box">
+        <div className="brand-title">
+          <span>Mailbox</span>
+        </div>
+        <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
+      </div>
+
+      <button className="compose-btn" onClick={() => openCompose("new")}>
+        <span>+ Compose</span>
+      </button>
+
+      <nav className="nav-section">
+        <div className="nav-label">Folders</div>
+        <button
+          className={`nav-item ${folder === "inbox" ? "active" : ""}`}
+          onClick={() => handleFolderChange("inbox")}
+        >
+          <span className="nav-item-left">Inbox</span>
+          <span className="badge">
+            {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
+          </span>
+        </button>
+        <button
+          className={`nav-item ${folder === "outbox" ? "active" : ""}`}
+          onClick={() => handleFolderChange("outbox")}
+        >
+          <span className="nav-item-left">Outbox</span>
+          <span className="badge">{counts.outbox}</span>
+        </button>
+        <button
+          className={`nav-item ${folder === "trash" ? "active" : ""}`}
+          onClick={() => handleFolderChange("trash")}
+        >
+          <span className="nav-item-left">Trash</span>
+          <span className="badge">{counts.trash}</span>
+        </button>
+      </nav>
+
+      <nav className="nav-section">
+        <div className="nav-label">Filter</div>
+        {[
+          ["all", "All messages"],
+          ["unread", "Unread only"],
+          ["starred", "Starred"],
+        ].map(([key, label]) => (
+          <button
+            key={key}
+            className={`nav-item ${filterMode === key ? "active" : ""}`}
+            onClick={() => {
+              setFilterMode(key);
+              setMobileDrawerOpen(false);
+            }}
+          >
+            <span className="nav-item-left">{label}</span>
+          </button>
+        ))}
+      </nav>
+
+      <div className="sidebar-footer">
+        {!isPwaInstalled && (
+          <button className="btn-install" onClick={handleInstallApp}>
+            ⬇ Download PWA App
+          </button>
+        )}
+        {setupInfo?.allow_simulate_inbound && (
+          <button className="btn-secondary" onClick={handleSimulateInbound}>
+            Simulate Test Email
+          </button>
+        )}
+        <button
+          className="btn-secondary"
+          onClick={() => {
+            setMobileDrawerOpen(false);
+            setSetupOpen(true);
+          }}
+        >
+          DNS &amp; Routing Setup
+        </button>
+        {health?.auth_required && (
+          <button
+            className="btn-ghost"
+            onClick={() => {
+              setStoredToken("");
+              setMobileDrawerOpen(false);
+              setAuthNeeded(true);
+            }}
+          >
+            Lock Mailbox
+          </button>
+        )}
+      </div>
+    </>
+  );
 
   if (authNeeded) {
     return (
@@ -493,7 +612,7 @@ export default function App() {
               style={{ width: "100%", marginTop: 10 }}
               onClick={handleInstallApp}
             >
-              ⬇ Install Mailbox App (PWA)
+              ⬇ Download PWA App
             </button>
           )}
         </form>
@@ -504,145 +623,60 @@ export default function App() {
   return (
     <div className="app-shell">
       {/* Mobile Header */}
-      <header className="mobile-topbar">
-        <div className="mobile-folders">
-          {[
-            ["inbox", `Inbox${counts.inbox_unread > 0 ? ` (${counts.inbox_unread})` : ""}`],
-            ["outbox", "Outbox"],
-            ["trash", "Trash"],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              className={`mobile-tab ${folder === key ? "active" : ""}`}
-              onClick={() => handleFolderChange(key)}
-            >
-              {label}
-            </button>
-          ))}
+      <header className={`mobile-topbar ${selectedId ? "hidden-mobile" : ""}`}>
+        <div className="mobile-topbar-left">
+          <button
+            className="mobile-menu-btn"
+            onClick={() => setMobileDrawerOpen(true)}
+            aria-label="Open menu"
+          >
+            ☰
+          </button>
+          <span className="mobile-folder-title">{folder}</span>
+          <span className="mobile-folder-count">{activeFolderCount}</span>
         </div>
-        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {!isPwaInstalled && (
             <button className="btn-install" onClick={handleInstallApp}>
-              Install
+              ⬇ Download PWA
             </button>
           )}
-          <button className="btn-secondary" onClick={() => openCompose("new")}>
-            + Compose
+          <button className="btn-secondary" onClick={loadEmails} title="Refresh">
+            {loadingList ? "..." : "↻"}
           </button>
         </div>
       </header>
-      {/* Sidebar */}
-      <aside className="sidebar">
-        <div className="brand-box">
-          <div className="brand-title">
-            <span>Mailbox</span>
-            <span className={`status-pill ${health?.dry_run ? "dry" : "live"}`}>
-              {health?.dry_run
-                ? "Dry-Run"
-                : `${(health?.outbound_provider || "live").toUpperCase()} Live`}
-            </span>
-          </div>
-          <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
+
+      {/* Mobile Slide-Over Drawer */}
+      {mobileDrawerOpen && (
+        <div className="drawer-backdrop" onClick={() => setMobileDrawerOpen(false)}>
+          <aside className="mobile-drawer" onClick={(e) => e.stopPropagation()}>
+            {renderSidebarContent()}
+          </aside>
         </div>
+      )}
 
-        <button className="compose-btn" onClick={() => openCompose("new")}>
-          <span>+ Compose</span>
-        </button>
-
-        <nav className="nav-section">
-          <div className="nav-label">Folders</div>
-          <button
-            className={`nav-item ${folder === "inbox" ? "active" : ""}`}
-            onClick={() => handleFolderChange("inbox")}
-          >
-            <span className="nav-item-left">Inbox</span>
-            <span className="badge">
-              {counts.inbox_unread > 0 ? counts.inbox_unread : counts.inbox}
-            </span>
-          </button>
-          <button
-            className={`nav-item ${folder === "outbox" ? "active" : ""}`}
-            onClick={() => handleFolderChange("outbox")}
-          >
-            <span className="nav-item-left">Outbox</span>
-            <span className="badge">{counts.outbox}</span>
-          </button>
-          <button
-            className={`nav-item ${folder === "trash" ? "active" : ""}`}
-            onClick={() => handleFolderChange("trash")}
-          >
-            <span className="nav-item-left">Trash</span>
-            <span className="badge">{counts.trash}</span>
-          </button>
-        </nav>
-
-        <nav className="nav-section">
-          <div className="nav-label">Filter</div>
-          {[
-            ["all", "All messages"],
-            ["unread", "Unread only"],
-            ["starred", "Starred"],
-          ].map(([key, label]) => (
-            <button
-              key={key}
-              className={`nav-item ${filterMode === key ? "active" : ""}`}
-              onClick={() => setFilterMode(key)}
-            >
-              <span className="nav-item-left">{label}</span>
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-footer">
-          {!isPwaInstalled && (
-            <button className="btn-install" onClick={handleInstallApp}>
-              ⬇ Install App (PWA)
-            </button>
-          )}
-          {setupInfo?.allow_simulate_inbound && (
-            <button className="btn-secondary" onClick={handleSimulateInbound}>
-              Simulate Test Email
-            </button>
-          )}
-          <button className="btn-secondary" onClick={() => setSetupOpen(true)}>
-            DNS &amp; Routing Setup
-          </button>
-          {health?.auth_required && (
-            <button
-              className="btn-ghost"
-              onClick={() => {
-                setStoredToken("");
-                setAuthNeeded(true);
-              }}
-            >
-              Lock Mailbox
-            </button>
-          )}
-        </div>
-      </aside>
+      {/* Desktop Sidebar */}
+      <aside className="sidebar">{renderSidebarContent()}</aside>
 
       {/* Email List Pane */}
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
         {!isPwaInstalled && !installDismissed && (
           <div className="pwa-banner">
             <span>
-              <strong>App not installed:</strong> Install Mailbox on this device for quick standalone
-              access.
+              <strong>App not downloaded:</strong> Install this PWA on your device.
             </span>
             <div className="pwa-banner-actions">
               <button className="btn-install" onClick={handleInstallApp}>
-                Download / Install
+                Download PWA
               </button>
-              <button
-                className="btn-ghost"
-                onClick={dismissInstallBanner}
-                title="Dismiss"
-              >
+              <button className="btn-ghost" onClick={dismissInstallBanner} title="Dismiss">
                 ✕
               </button>
             </div>
           </div>
         )}
+
         <div className="list-header">
           <div className="search-row">
             <div className="search-input-wrap">
@@ -666,48 +700,72 @@ export default function App() {
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
             </div>
-            <button className="btn-secondary" onClick={loadEmails} title="Refresh">
+            <button
+              className="btn-secondary mobile-select-btn"
+              onClick={() => {
+                setMobileSelectMode((v) => {
+                  if (v) setCheckedIds([]);
+                  return !v;
+                });
+              }}
+            >
+              {mobileSelectMode ? "Done" : "Select"}
+            </button>
+            <button className="btn-secondary desktop-check-only" onClick={loadEmails} title="Refresh">
               {loadingList ? "..." : "↻"}
             </button>
           </div>
 
-          <div className="bulk-bar">
-            <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}>
-              <input type="checkbox" checked={allChecked} onChange={toggleAllChecked} />
-              <span>
-                {checkedIds.length > 0 ? `${checkedIds.length} selected` : `${emails.length} messages`}
-              </span>
-            </label>
+          {(checkedIds.length > 0 || mobileSelectMode || emails.length > 0) && (
+            <div className="bulk-bar">
+              <label
+                className={mobileSelectMode ? "" : "desktop-check-only"}
+                style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer" }}
+              >
+                <input type="checkbox" checked={allChecked} onChange={toggleAllChecked} />
+                <span>
+                  {checkedIds.length > 0
+                    ? `${checkedIds.length} selected`
+                    : `${emails.length} messages`}
+                </span>
+              </label>
 
-            {checkedIds.length > 0 && (
-              <div className="bulk-actions">
-                <button className="btn-ghost" onClick={() => handleBulkAction("mark_read")}>
-                  Read
-                </button>
-                <button className="btn-ghost" onClick={() => handleBulkAction("mark_unread")}>
-                  Unread
-                </button>
-                {folder === "trash" ? (
-                  <>
-                    <button className="btn-ghost" onClick={() => handleBulkAction("restore")}>
-                      Restore
-                    </button>
-                    <button
-                      className="btn-ghost"
-                      style={{ color: "var(--danger)" }}
-                      onClick={() => handleBulkAction("delete_forever")}
-                    >
-                      Delete
-                    </button>
-                  </>
-                ) : (
-                  <button className="btn-ghost" onClick={() => handleBulkAction("trash")}>
-                    Trash
+              {!mobileSelectMode && checkedIds.length === 0 && (
+                <span className="mobile-select-btn" style={{ fontSize: 12 }}>
+                  {emails.length} messages
+                </span>
+              )}
+
+              {checkedIds.length > 0 && (
+                <div className="bulk-actions">
+                  <button className="btn-ghost" onClick={() => handleBulkAction("mark_read")}>
+                    Read
                   </button>
-                )}
-              </div>
-            )}
-          </div>
+                  <button className="btn-ghost" onClick={() => handleBulkAction("mark_unread")}>
+                    Unread
+                  </button>
+                  {folder === "trash" ? (
+                    <>
+                      <button className="btn-ghost" onClick={() => handleBulkAction("restore")}>
+                        Restore
+                      </button>
+                      <button
+                        className="btn-ghost"
+                        style={{ color: "var(--danger)" }}
+                        onClick={() => handleBulkAction("delete_forever")}
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : (
+                    <button className="btn-ghost" onClick={() => handleBulkAction("trash")}>
+                      Trash
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="email-list">
@@ -716,9 +774,9 @@ export default function App() {
               <h3>No emails in {folder}</h3>
               <p>
                 {folder === "inbox"
-                  ? "Incoming emails routed from Mailgun will appear here. Use Simulate Test Email to preview."
+                  ? "Incoming domain emails will appear here."
                   : folder === "outbox"
-                  ? "Emails you send via Mailgun appear here."
+                  ? "Emails you send appear here."
                   : "Deleted messages stay in Trash until permanently removed."}
               </p>
             </div>
@@ -735,23 +793,47 @@ export default function App() {
                   className={`email-row ${!email.is_read ? "unread" : ""} ${
                     isSelected ? "selected" : ""
                   }`}
-                  onClick={() => openEmail(email.id)}
+                  onClick={() => {
+                    if (mobileSelectMode) {
+                      setCheckedIds((prev) =>
+                        isChecked ? prev.filter((id) => id !== email.id) : [...prev, email.id]
+                      );
+                      return;
+                    }
+                    openEmail(email.id);
+                  }}
                 >
-                  <div
-                    className="email-row-checks"
-                    onClick={(e) => e.stopPropagation()}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      onChange={(e) => {
-                        setCheckedIds((prev) =>
-                          e.target.checked
-                            ? [...prev, email.id]
-                            : prev.filter((id) => id !== email.id)
-                        );
-                      }}
-                    />
+                  <div className="email-row-left" onClick={(e) => e.stopPropagation()}>
+                    {mobileSelectMode ? (
+                      <input
+                        className="row-checkbox"
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={(e) => {
+                          setCheckedIds((prev) =>
+                            e.target.checked
+                              ? [...prev, email.id]
+                              : prev.filter((id) => id !== email.id)
+                          );
+                        }}
+                      />
+                    ) : (
+                      <>
+                        <div className="avatar-circle">{getInitial(peerLabel)}</div>
+                        <input
+                          className="row-checkbox desktop-check-only"
+                          type="checkbox"
+                          checked={isChecked}
+                          onChange={(e) => {
+                            setCheckedIds((prev) =>
+                              e.target.checked
+                                ? [...prev, email.id]
+                                : prev.filter((id) => id !== email.id)
+                            );
+                          }}
+                        />
+                      </>
+                    )}
                     <button
                       className={`star-btn ${email.is_starred ? "starred" : ""}`}
                       onClick={(e) => handleToggleStar(email, e)}
@@ -789,15 +871,20 @@ export default function App() {
         </div>
       </section>
 
+      {/* Mobile Floating Compose Button */}
+      {!selectedId && !composeOpen && (
+        <button className="mobile-fab" onClick={() => openCompose("new")}>
+          <span>✎</span>
+          <span>Compose</span>
+        </button>
+      )}
+
       {/* Reading Pane */}
       <main className={`reader-pane ${!selectedId ? "hidden-mobile" : ""}`}>
         {!selectedEmail ? (
           <div className="empty-state">
             <h3>{loadingDetail ? "Loading email..." : "Select an email to read"}</h3>
-            <p>
-              Your domain mailbox stores incoming Mailgun webhook messages and outgoing sent messages
-              locally in SQLite.
-            </p>
+            <p>Your domain mailbox stores incoming and outgoing emails in SQLite.</p>
           </div>
         ) : (
           <>
@@ -828,13 +915,13 @@ export default function App() {
                   Forward
                 </button>
                 <button className="btn-secondary" onClick={() => handleToggleRead(selectedEmail)}>
-                  {selectedEmail.is_read ? "Mark Unread" : "Mark Read"}
+                  {selectedEmail.is_read ? "Unread" : "Read"}
                 </button>
                 <button
                   className="btn-secondary"
                   onClick={() => handleToggleStar(selectedEmail)}
                 >
-                  {selectedEmail.is_starred ? "★ Starred" : "☆ Star"}
+                  {selectedEmail.is_starred ? "★" : "☆"}
                 </button>
               </div>
 
@@ -844,7 +931,7 @@ export default function App() {
                     className="btn-secondary"
                     onClick={() => setViewMode((v) => (v === "html" ? "text" : "html"))}
                   >
-                    {viewMode === "html" ? "Plain Text" : "HTML View"}
+                    {viewMode === "html" ? "Plain Text" : "HTML"}
                   </button>
                 )}
 
@@ -860,7 +947,7 @@ export default function App() {
                       className="btn-secondary btn-danger"
                       onClick={() => handleMoveOrDelete(selectedEmail, "delete_forever")}
                     >
-                      Delete Forever
+                      Delete
                     </button>
                   </>
                 ) : (
@@ -966,8 +1053,8 @@ export default function App() {
             <div className="modal-body">
               {health?.dry_run && (
                 <div className="notice warning">
-                  <strong>Dry-Run Mode:</strong> No outbound provider key is active (Resend, SMTP, or
-                  Mailgun). Messages will be stored in Outbox without sending externally.
+                  <strong>Dry-Run Mode:</strong> No outbound provider key is active. Messages will
+                  be stored in Outbox without sending externally.
                 </div>
               )}
 
@@ -1073,7 +1160,7 @@ export default function App() {
                 Cancel
               </button>
               <button type="submit" className="compose-btn" style={{ width: "auto" }} disabled={sending}>
-                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox (Dry-Run)" : "Send Email"}
+                {sending ? "Sending..." : health?.dry_run ? "Save to Outbox" : "Send Email"}
               </button>
             </div>
           </form>
@@ -1094,15 +1181,9 @@ export default function App() {
             <div className="modal-body">
               <div className="notice info">
                 <div>
-                  <strong>Free Inbound Option (Cloudflare Email Routing + Email Worker):</strong>
+                  <strong>Cloudflare Email Routing + Email Worker Webhook:</strong>
                 </div>
-                <div style={{ marginTop: 4 }}>
-                  No paid Mailgun plan needed. Enable Cloudflare Email Routing on{" "}
-                  <span className="code-inline">{setupInfo?.domain}</span>, deploy{" "}
-                  <span className="code-inline">cloudflare-worker/worker.js</span>, and route emails
-                  to:
-                </div>
-                <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+                <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
                   <span className="code-inline">{setupInfo?.cloudflare_webhook_url}</span>
                   <button
                     type="button"
@@ -1119,24 +1200,17 @@ export default function App() {
 
               <div className="notice warning">
                 <strong>Note on MX records:</strong> Use <em>either</em> Cloudflare Email Routing MX
-                records (free inbound) <em>or</em> Mailgun MX records (paid inbound)—never mix both
-                on the same root domain. For sending, you can use Resend, free SMTP (Brevo/Gmail),
-                or Mailgun.
+                records <em>or</em> Mailgun MX records—never mix both on the same root domain.
               </div>
 
               <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                <strong>Paid Mailgun Inbound Webhook URL:</strong>{" "}
-                <span className="code-inline">{setupInfo?.webhook_url}</span>
-              </div>
-
-              <div style={{ fontSize: 12.5, color: "var(--text-muted)" }}>
-                Active Outbound: <strong>{setupInfo?.outbound_provider}</strong> · Cloudflare Secret{" "}
+                Cloudflare Secret:{" "}
                 <strong>
                   {setupInfo?.cloudflare_webhook_configured ? "Configured" : "Missing"}
                 </strong>{" "}
-                · Resend{" "}
-                <strong>{setupInfo?.resend_configured ? "Configured" : "Missing"}</strong> · SMTP{" "}
-                <strong>{setupInfo?.smtp_configured ? "Configured" : "Missing"}</strong> · Mailgun{" "}
+                · Resend:{" "}
+                <strong>{setupInfo?.resend_configured ? "Configured" : "Missing"}</strong> · SMTP:{" "}
+                <strong>{setupInfo?.smtp_configured ? "Configured" : "Missing"}</strong> · Mailgun:{" "}
                 <strong>{setupInfo?.mailgun_configured ? "Configured" : "Missing"}</strong>
               </div>
             </div>
@@ -1153,40 +1227,39 @@ export default function App() {
         </div>
       )}
 
-      {/* Install PWA Instructions Modal (fallback when browser doesn't expose native prompt) */}
+      {/* Download / Install PWA Instructions Modal */}
       {installHelpOpen && (
         <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
           <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
             <div className="modal-header">
-              <h2>Install Mailbox App (PWA)</h2>
+              <h2>Download Mailbox App (PWA)</h2>
               <button className="btn-ghost" onClick={() => setInstallHelpOpen(false)}>
                 ✕
               </button>
             </div>
             <div className="modal-body">
               <div className="notice info">
-                Your browser did not trigger an automatic install prompt yet. You can install this
-                PWA manually in two clicks:
+                Install this mailbox as a standalone app on your phone or computer:
               </div>
               <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
-                <p style={{ margin: "0 0 8px" }}>
-                  <strong>Chrome / Edge (Windows, Mac, Linux):</strong> Click the{" "}
-                  <span className="code-inline">Install</span> icon in the right side of the address
-                  bar, or open menu <strong>⋮ → Cast, save, and share → Install page as app</strong>.
-                </p>
                 <p style={{ margin: "0 0 8px" }}>
                   <strong>Android (Chrome):</strong> Tap menu <strong>⋮ → Install app</strong> (or{" "}
                   <strong>Add to Home screen</strong>).
                 </p>
-                <p style={{ margin: 0 }}>
+                <p style={{ margin: "0 0 8px" }}>
                   <strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> button,
                   then tap <strong>Add to Home Screen</strong>.
+                </p>
+                <p style={{ margin: 0 }}>
+                  <strong>Desktop (Chrome / Edge):</strong> Click the{" "}
+                  <span className="code-inline">Install</span> icon in the address bar, or open menu{" "}
+                  <strong>⋮ → Install Mailbox</strong>.
                 </p>
               </div>
             </div>
             <div className="modal-footer">
               <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
-                Requires HTTPS (or localhost)
+                Auto-updates when new versions deploy
               </span>
               <button className="btn-secondary" onClick={() => setInstallHelpOpen(false)}>
                 Close

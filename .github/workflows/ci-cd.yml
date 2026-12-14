@@ -87,23 +87,31 @@ jobs:
 
       - name: Smoke test running container
         run: |
+          trap 'docker rm -f mailbox-ci-test >/dev/null 2>&1 || true' EXIT
           docker run -d --name mailbox-ci-test -p 8000:8000 \
             -e MAILGUN_DOMAIN=manascharchi.com \
             -e MAILGUN_DEFAULT_FROM=m@manascharchi.com \
             -e ALLOW_UNSIGNED_WEBHOOKS=false \
             ${{ steps.meta.outputs.image_name }}:${{ github.sha }}
 
-          for i in $(seq 1 20); do
-            if curl -fsS http://127.0.0.1:8000/api/health | grep -q '"status":"ok"'; then
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health 2>/dev/null | grep -q '"status":"ok"'; then
               echo "Health check passed!"
+              READY=1
               break
             fi
             sleep 1
           done
 
+          if [ "$READY" -ne 1 ]; then
+            docker logs mailbox-ci-test || true
+            exit 1
+          fi
+
           curl -fsS http://127.0.0.1:8000/api/health | grep -q '"domain":"manascharchi.com"'
-          curl -fsS http://127.0.0.1:8000/ | grep -q 'Domain Mailbox'
-          docker rm -f mailbox-ci-test
+          curl -fsS http://127.0.0.1:8000/ | grep -q 'mymail'
+          curl -fsS http://127.0.0.1:8000/manifest.webmanifest | grep -q 'mymail'
 
       - name: Push Docker image to GHCR
         if: github.event_name != 'pull_request'

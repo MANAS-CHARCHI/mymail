@@ -105,6 +105,72 @@ export default function App() {
   const [setupOpen, setSetupOpen] = useState(false);
   const [toast, setToast] = useState(null);
 
+  const [isPwaInstalled, setIsPwaInstalled] = useState(() => {
+    if (typeof window === "undefined") return false;
+    return (
+      window.matchMedia?.("(display-mode: standalone)")?.matches ||
+      window.navigator?.standalone === true
+    );
+  });
+  const [installPromptEvent, setInstallPromptEvent] = useState(null);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const [installDismissed, setInstallDismissed] = useState(() => {
+    try {
+      return sessionStorage.getItem("pwa_banner_dismissed") === "1";
+    } catch {
+      return false;
+    }
+  });
+
+  useEffect(() => {
+    const media = window.matchMedia?.("(display-mode: standalone)");
+    const checkStandalone = () => {
+      const standalone = Boolean(media?.matches || window.navigator?.standalone === true);
+      setIsPwaInstalled(standalone);
+    };
+    const onBeforeInstallPrompt = (e) => {
+      e.preventDefault();
+      setInstallPromptEvent(e);
+    };
+    const onAppInstalled = () => {
+      setIsPwaInstalled(true);
+      setInstallPromptEvent(null);
+      setInstallHelpOpen(false);
+      setToast({ message: "Mailbox app installed!", isError: false });
+    };
+
+    checkStandalone();
+    media?.addEventListener?.("change", checkStandalone);
+    window.addEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+    window.addEventListener("appinstalled", onAppInstalled);
+    return () => {
+      media?.removeEventListener?.("change", checkStandalone);
+      window.removeEventListener("beforeinstallprompt", onBeforeInstallPrompt);
+      window.removeEventListener("appinstalled", onAppInstalled);
+    };
+  }, []);
+
+  const handleInstallApp = async () => {
+    if (installPromptEvent) {
+      installPromptEvent.prompt();
+      const choice = await installPromptEvent.userChoice.catch(() => null);
+      if (choice?.outcome === "accepted") {
+        setInstallPromptEvent(null);
+      }
+      return;
+    }
+    setInstallHelpOpen(true);
+  };
+
+  const dismissInstallBanner = () => {
+    setInstallDismissed(true);
+    try {
+      sessionStorage.setItem("pwa_banner_dismissed", "1");
+    } catch {
+      // ignore storage errors
+    }
+  };
+
   const showToast = useCallback((message, isError = false) => {
     setToast({ message, isError });
   }, []);
@@ -420,6 +486,16 @@ export default function App() {
           <button type="submit" className="compose-btn">
             Sign In
           </button>
+          {!isPwaInstalled && (
+            <button
+              type="button"
+              className="btn-secondary"
+              style={{ width: "100%", marginTop: 10 }}
+              onClick={handleInstallApp}
+            >
+              ⬇ Install Mailbox App (PWA)
+            </button>
+          )}
         </form>
       </div>
     );
@@ -427,6 +503,34 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      {/* Mobile Header */}
+      <header className="mobile-topbar">
+        <div className="mobile-folders">
+          {[
+            ["inbox", `Inbox${counts.inbox_unread > 0 ? ` (${counts.inbox_unread})` : ""}`],
+            ["outbox", "Outbox"],
+            ["trash", "Trash"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              className={`mobile-tab ${folder === key ? "active" : ""}`}
+              onClick={() => handleFolderChange(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <div style={{ display: "flex", gap: 6, flexShrink: 0 }}>
+          {!isPwaInstalled && (
+            <button className="btn-install" onClick={handleInstallApp}>
+              Install
+            </button>
+          )}
+          <button className="btn-secondary" onClick={() => openCompose("new")}>
+            + Compose
+          </button>
+        </div>
+      </header>
       {/* Sidebar */}
       <aside className="sidebar">
         <div className="brand-box">
@@ -490,6 +594,11 @@ export default function App() {
         </nav>
 
         <div className="sidebar-footer">
+          {!isPwaInstalled && (
+            <button className="btn-install" onClick={handleInstallApp}>
+              ⬇ Install App (PWA)
+            </button>
+          )}
           {setupInfo?.allow_simulate_inbound && (
             <button className="btn-secondary" onClick={handleSimulateInbound}>
               Simulate Test Email
@@ -514,6 +623,26 @@ export default function App() {
 
       {/* Email List Pane */}
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
+        {!isPwaInstalled && !installDismissed && (
+          <div className="pwa-banner">
+            <span>
+              <strong>App not installed:</strong> Install Mailbox on this device for quick standalone
+              access.
+            </span>
+            <div className="pwa-banner-actions">
+              <button className="btn-install" onClick={handleInstallApp}>
+                Download / Install
+              </button>
+              <button
+                className="btn-ghost"
+                onClick={dismissInstallBanner}
+                title="Dismiss"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
         <div className="list-header">
           <div className="search-row">
             <div className="search-input-wrap">
@@ -1017,6 +1146,49 @@ export default function App() {
                 Configure keys in <span className="code-inline">.env</span>
               </span>
               <button className="btn-secondary" onClick={() => setSetupOpen(false)}>
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Install PWA Instructions Modal (fallback when browser doesn't expose native prompt) */}
+      {installHelpOpen && (
+        <div className="modal-backdrop" onClick={() => setInstallHelpOpen(false)}>
+          <div className="modal-card" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="modal-header">
+              <h2>Install Mailbox App (PWA)</h2>
+              <button className="btn-ghost" onClick={() => setInstallHelpOpen(false)}>
+                ✕
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="notice info">
+                Your browser did not trigger an automatic install prompt yet. You can install this
+                PWA manually in two clicks:
+              </div>
+              <div style={{ fontSize: 13.5, lineHeight: 1.6 }}>
+                <p style={{ margin: "0 0 8px" }}>
+                  <strong>Chrome / Edge (Windows, Mac, Linux):</strong> Click the{" "}
+                  <span className="code-inline">Install</span> icon in the right side of the address
+                  bar, or open menu <strong>⋮ → Cast, save, and share → Install page as app</strong>.
+                </p>
+                <p style={{ margin: "0 0 8px" }}>
+                  <strong>Android (Chrome):</strong> Tap menu <strong>⋮ → Install app</strong> (or{" "}
+                  <strong>Add to Home screen</strong>).
+                </p>
+                <p style={{ margin: 0 }}>
+                  <strong>iPhone / iPad (Safari):</strong> Tap the <strong>Share</strong> button,
+                  then tap <strong>Add to Home Screen</strong>.
+                </p>
+              </div>
+            </div>
+            <div className="modal-footer">
+              <span style={{ fontSize: 12, color: "var(--text-muted)" }}>
+                Requires HTTPS (or localhost)
+              </span>
+              <button className="btn-secondary" onClick={() => setInstallHelpOpen(false)}>
                 Close
               </button>
             </div>

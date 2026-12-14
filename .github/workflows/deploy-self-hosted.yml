@@ -1,0 +1,22 @@
+name: Rebuild & Run on Self-Hosted Runner
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  rebuild-and-run:
+    name: Clean Docker Rebuild & Run Locally
+    # Enable by creating Repository Variable ENABLE_SELF_HOSTED_DEPLOY=true
+    if: vars.ENABLE_SELF_HOSTED_DEPLOY == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image from scratch and restart container
+        run: |
+          docker compose build --no-cache
+          docker compose up -d --force-recreate --remove-orphans
+          docker image prune -f

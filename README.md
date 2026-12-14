@@ -80,4 +80,15 @@ cd backend
 source .venv/bin/activate
 pytest -v
 ```
+
+## CI/CD Pipeline (GitHub Actions)
+
+Every push to `main` runs [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml):
+
+1. **Test & Build Check**: Runs `pytest -v` on the FastAPI backend and `npm ci && npm run build` on the React frontend.
+2. **Clean Docker Build & Smoke Test**: Builds the Docker image from scratch (`no-cache: true`), boots a test container, verifies `/api/health` and `/`, and pushes `:latest` + `:<sha>` to GitHub Container Registry (`ghcr.io/manas-charchi/mymail`).
+3. **Auto-Deploy**:
+   - **Remote VPS (SSH)**: Add GitHub Repository Secrets `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (and optional `VPS_PORT`, `VPS_APP_DIR`). Put your `.env` in `$VPS_APP_DIR/.env` on the server; every push pulls the new image and recreates the container while preserving `mailbox_data` (`/data/mailbox.db`).
+   - **Self-Hosted Runner (Your own PC / server)**: If you register a GitHub self-hosted runner on the machine running Docker, set Repository Variable `ENABLE_SELF_HOSTED_DEPLOY=true` to use [`.github/workflows/deploy-self-hosted.yml`](.github/workflows/deploy-self-hosted.yml), which runs `docker compose build --no-cache && docker compose up -d --force-recreate` directly on that host.
+
 # mymail

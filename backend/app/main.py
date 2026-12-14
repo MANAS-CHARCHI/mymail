@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import html as html_lib
+import mimetypes
 from pathlib import Path
 import re
 import sqlite3
@@ -835,6 +836,9 @@ def create_app() -> FastAPI:
             },
         )
 
+    mimetypes.add_type("application/manifest+json", ".webmanifest")
+    mimetypes.add_type("application/javascript", ".js")
+
     frontend_dist = Path(__file__).resolve().parents[2] / "frontend" / "dist"
     if frontend_dist.is_dir():
         assets_dir = frontend_dist / "assets"
@@ -847,7 +851,13 @@ def create_app() -> FastAPI:
                 raise HTTPException(status_code=404, detail="Not found")
             candidate = (frontend_dist / full_path).resolve()
             if full_path and candidate.is_file() and str(candidate).startswith(str(frontend_dist.resolve())):
-                return FileResponse(candidate)
+                headers = {"Cache-Control": "no-cache"} if candidate.name == "sw.js" else None
+                media_type = (
+                    "application/manifest+json"
+                    if candidate.suffix == ".webmanifest"
+                    else None
+                )
+                return FileResponse(candidate, media_type=media_type, headers=headers)
             return FileResponse(frontend_dist / "index.html")
 
     return app

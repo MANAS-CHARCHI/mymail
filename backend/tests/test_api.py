@@ -360,3 +360,33 @@ def test_resend_and_smtp_outbound_dispatch(tmp_path: Path, monkeypatch):
     assert captured["provider"] == "smtp"
 
 
+def test_pwa_manifest_service_worker_and_icons(tmp_path: Path, monkeypatch):
+    client = build_client(tmp_path, monkeypatch)
+
+    html_resp = client.get("/")
+    assert html_resp.status_code == 200
+    assert 'rel="manifest"' in html_resp.text
+
+    manifest_resp = client.get("/manifest.webmanifest")
+    assert manifest_resp.status_code == 200
+    assert "application/manifest+json" in manifest_resp.headers["content-type"]
+    manifest = manifest_resp.json()
+    assert manifest["display"] == "standalone"
+    assert manifest["short_name"] == "Mailbox"
+    assert len(manifest["icons"]) >= 2
+
+    sw_resp = client.get("/sw.js")
+    assert sw_resp.status_code == 200
+    assert "javascript" in sw_resp.headers["content-type"]
+    assert sw_resp.headers.get("cache-control") == "no-cache"
+
+    icon_192 = client.get("/icons/icon-192.png")
+    assert icon_192.status_code == 200
+    assert icon_192.headers["content-type"].startswith("image/png")
+
+    icon_512 = client.get("/icons/icon-512.png")
+    assert icon_512.status_code == 200
+    assert icon_512.headers["content-type"].startswith("image/png")
+
+
+

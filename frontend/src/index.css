@@ -107,9 +107,9 @@ button {
 }
 
 .auth-brand-icon {
-  width: 32px;
-  height: 32px;
-  border-radius: 7px;
+  width: 34px;
+  height: 34px;
+  object-fit: contain;
 }
 
 .auth-card h1 {
@@ -159,9 +159,16 @@ button {
 }
 
 .brand-logo {
-  width: 26px;
-  height: 26px;
-  border-radius: 6px;
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.pwa-mini-logo {
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
   flex-shrink: 0;
 }
 
@@ -1314,9 +1321,9 @@ kbd {
     gap: 8px;
   }
   .mobile-brand-logo {
-    width: 22px;
-    height: 22px;
-    border-radius: 5px;
+    width: 24px;
+    height: 24px;
+    object-fit: contain;
   }
   .mobile-brand-title {
     font-size: 15.5px;

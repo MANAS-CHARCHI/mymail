@@ -389,6 +389,13 @@ def test_pwa_manifest_service_worker_and_icons(tmp_path: Path, monkeypatch):
     assert icon_512.status_code == 200
     assert icon_512.headers["content-type"].startswith("image/png")
 
+    logo_resp = client.get("/icons/logo.png")
+    assert logo_resp.status_code == 200
+    assert logo_resp.headers["content-type"].startswith("image/png")
+
+    fav_resp = client.get("/favicon.ico")
+    assert fav_resp.status_code == 200
+
 
 def test_reply_to_header_and_rfc_address_splitting(tmp_path: Path, monkeypatch):
     from email.message import EmailMessage

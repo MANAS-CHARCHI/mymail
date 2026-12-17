@@ -3,7 +3,6 @@ import { api, getStoredToken, setStoredToken } from "./api.js";
 import {
   ArrowLeftIcon,
   CloseIcon,
-  DownloadIcon,
   EditIcon,
   ForwardIcon,
   InboxIcon,
@@ -766,7 +765,7 @@ export default function App() {
   const renderSidebarContent = () => (
     <>
       <div className="brand-box">
-        <img className="brand-logo" src="/icons/icon.svg" alt="mymail" />
+        <img className="brand-logo" src="/icons/logo.png" alt="mymail" />
         <div>
           <div className="brand-title">mymail</div>
           <div className="brand-domain">{health?.domain || "manascharchi.com"}</div>
@@ -843,8 +842,8 @@ export default function App() {
       <div className="sidebar-footer">
         {canDirectInstall && (
           <button className="btn-install-quiet" onClick={handleInstallApp}>
-            <DownloadIcon size={14} />
-            <span>Install app</span>
+            <img className="pwa-mini-logo" src="/icons/logo.png" alt="" />
+            <span>Download PWA</span>
           </button>
         )}
         {setupInfo?.allow_simulate_inbound && (
@@ -886,7 +885,7 @@ export default function App() {
       <div className="auth-screen">
         <form className="auth-card" onSubmit={handleLogin}>
           <div className="auth-brand">
-            <img className="auth-brand-icon" src="/icons/icon.svg" alt="mymail" />
+            <img className="auth-brand-icon" src="/icons/logo.png" alt="mymail" />
             <div>
               <h1>mymail</h1>
               <div className="auth-domain">{health?.domain || "manascharchi.com"}</div>
@@ -919,8 +918,8 @@ export default function App() {
               style={{ marginTop: 10 }}
               onClick={handleInstallApp}
             >
-              <DownloadIcon size={14} />
-              <span>Install mymail app</span>
+              <img className="pwa-mini-logo" src="/icons/logo.png" alt="" />
+              <span>Download mymail PWA</span>
             </button>
           )}
         </form>
@@ -943,15 +942,15 @@ export default function App() {
             <MenuIcon size={18} />
           </button>
           <div className="mobile-brand-wrap">
-            <img className="mobile-brand-logo" src="/icons/icon.svg" alt="" />
+            <img className="mobile-brand-logo" src="/icons/logo.png" alt="" />
             <span className="mobile-brand-title">mymail</span>
           </div>
         </div>
         <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "center" }}>
           {canDirectInstall && (
             <button className="btn-subtle" onClick={handleInstallApp}>
-              <DownloadIcon size={13} />
-              <span>Install</span>
+              <img className="pwa-mini-logo" src="/icons/logo.png" alt="" />
+              <span>Download</span>
             </button>
           )}
           <button className="mobile-compose-btn" onClick={() => openCompose("new")}>
@@ -977,8 +976,11 @@ export default function App() {
       <section className={`list-pane ${selectedId ? "hidden-mobile" : ""}`}>
         {canDirectInstall && !installDismissed && (
           <div className="pwa-banner">
-            <span>
-              <strong>mymail</strong> works offline-ready as an app.
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 7 }}>
+              <img className="pwa-mini-logo" src="/icons/logo.png" alt="" />
+              <span>
+                <strong>mymail</strong> works offline-ready as an app.
+              </span>
             </span>
             <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
               <button className="pwa-banner-link" onClick={handleInstallApp}>
